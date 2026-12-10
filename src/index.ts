@@ -95,6 +95,7 @@ export type * from "./resources/operations/analytics.js";
 export type * from "./resources/operations/billing.js";
 export type * from "./resources/operations/gdpr.js";
 export type * from "./resources/operations/email-templates.js";
+export type * from "./resources/operations/sending-domain.js";
 export type * from "./resources/operations/retention.js";
 export type * from "./resources/operations/log-sinks.js";
 export type * from "./resources/operations/rate-limits.js";

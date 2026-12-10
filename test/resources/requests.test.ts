@@ -796,6 +796,8 @@ const rows: [string, Call, string, string, unknown?][] = [
     { subject: "Join {{org}}", body: "Hi" },
   ],
   ["emailTemplates.reset", (c) => c.emailTemplates.reset("t1", "invite"), "DELETE", "/v1/organizations/t1/email-templates/invite"],
+  ["sendingDomain.get", (c) => c.sendingDomain.get("t1"), "GET", "/v1/organizations/t1/email/sending-domain"],
+  ["sendingDomain.verify", (c) => c.sendingDomain.verify("t1"), "POST", "/v1/organizations/t1/email/sending-domain/verify"],
   [
     "emailTemplates.preview",
     (c) => c.emailTemplates.preview("t1", "invite", { vars: { org: "Brightleaf" } }),

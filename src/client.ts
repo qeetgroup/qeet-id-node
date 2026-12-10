@@ -38,6 +38,7 @@ import { Gdpr } from "./resources/operations/gdpr.js";
 import { LogSinks } from "./resources/operations/log-sinks.js";
 import { RateLimits } from "./resources/operations/rate-limits.js";
 import { Retention } from "./resources/operations/retention.js";
+import { SendingDomain } from "./resources/operations/sending-domain.js";
 
 /** Configures a `QeetID` client. */
 export interface QeetIDOptions {
@@ -123,6 +124,7 @@ export class QeetID {
   readonly billing: Billing;
   readonly gdpr: Gdpr;
   readonly emailTemplates: EmailTemplates;
+  readonly sendingDomain: SendingDomain;
   readonly retention: Retention;
   readonly logSinks: LogSinks;
   readonly rateLimits: RateLimits;
@@ -184,6 +186,7 @@ export class QeetID {
     this.billing = new Billing(http);
     this.gdpr = new Gdpr(http);
     this.emailTemplates = new EmailTemplates(http);
+    this.sendingDomain = new SendingDomain(http);
     this.retention = new Retention(http);
     this.logSinks = new LogSinks(http);
     this.rateLimits = new RateLimits(http);
