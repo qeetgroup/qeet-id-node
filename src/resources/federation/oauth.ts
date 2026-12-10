@@ -114,6 +114,38 @@ export interface BackchannelAuthentication {
   interval: number;
 }
 
+/** RFC 7591 client metadata an MCP client registers itself with; Qeet ID registers public clients only. */
+export interface ClientRegistrationParams {
+  /** https, or http on 127.0.0.1, [::1] or localhost for a native app; at most 10. */
+  redirect_uris: string[];
+  client_name?: string;
+  /** Kept: authorization_code (required) and refresh_token. */
+  grant_types?: string[];
+  response_types?: string[];
+  /** Only `none`. */
+  token_endpoint_auth_method?: "none";
+  /** Space-separated; only the server's scopes are kept. */
+  scope?: string;
+  software_id?: string;
+  software_version?: string;
+}
+
+/** RFC 7591 §3.2.1: the registration. There is no registration access token. */
+export interface ClientRegistration {
+  /** Starts with `qdc_`. */
+  client_id: string;
+  /** Seconds since the epoch. */
+  client_id_issued_at: number;
+  client_name?: string;
+  redirect_uris: string[];
+  grant_types: ("authorization_code" | "refresh_token")[];
+  response_types: "code"[];
+  token_endpoint_auth_method: "none";
+  scope?: string;
+  software_id?: string;
+  software_version?: string;
+}
+
 export interface TokenTypeHint {
   token_type_hint?: "access_token" | "refresh_token";
 }
@@ -338,6 +370,16 @@ export class OAuth extends ApiResource {
       { method: "POST", path: "/oauth/revoke", form: { token, ...params, ...client }, authenticate: false, retrySafe: true },
       options,
     );
+  }
+
+  /**
+   * RFC 7591 dynamic client registration, as an MCP client does it: a public
+   * client for the authorization code with PKCE. It joins an organization on
+   * the first sign-in that names one of its resources. Refusals are
+   * `OAuthError`s: `invalid_redirect_uri` or `invalid_client_metadata`.
+   */
+  async registerClient(params: ClientRegistrationParams, options?: RequestOptions): Promise<ClientRegistration> {
+    return this._request({ method: "POST", path: "/v1/oauth/register", body: params, authenticate: false }, { ...options, maxRetries: 0 });
   }
 
   /**

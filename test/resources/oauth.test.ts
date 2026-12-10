@@ -279,3 +279,41 @@ describe("an agent's token: client_credentials at /v1/oauth/token", () => {
     expect(JSON.stringify({ ...thrown, message: thrown.message, stack: thrown.stack })).not.toContain("agent-secret");
   });
 });
+
+describe("dynamic client registration at /v1/oauth/register (RFC 7591)", () => {
+  const params = {
+    client_name: "Example MCP client",
+    redirect_uris: ["http://127.0.0.1/callback"],
+    token_endpoint_auth_method: "none" as const,
+  };
+
+  it("posts the metadata as JSON, without the API key, and returns the registration", async () => {
+    const answer = {
+      client_id: "qdc_0b7f9a52-6c1d-4e8f-9a3b-5d2e7c4f1a60",
+      client_id_issued_at: 1796515200,
+      client_name: "Example MCP client",
+      redirect_uris: ["http://127.0.0.1/callback"],
+      grant_types: ["authorization_code"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    };
+    const { client: qeetId, requests } = mockClient([{ status: 201, body: answer }]);
+    await expect(qeetId.oauth.registerClient(params)).resolves.toEqual(answer);
+    const [request] = requests;
+    expect(request?.method).toBe("POST");
+    expect(request?.path).toBe("/v1/oauth/register");
+    expect(request?.headers.has("authorization")).toBe(false);
+    expect(request?.json).toEqual(params);
+  });
+
+  it.each([
+    ["invalid_redirect_uri", "a redirect URI is https, or http on a loopback address: cursor://cb"],
+    ["invalid_client_metadata", "only public clients register themselves: token_endpoint_auth_method none"],
+  ] as const)("throws an OAuthError for %s, never retried", async (code, description) => {
+    const { client: qeetId, requests } = mockClient([{ status: 400, body: { error: code, error_description: description } }]);
+    const error = await qeetId.oauth.registerClient(params).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OAuthError);
+    expect(error).toMatchObject({ status: 400, code, errorDescription: description });
+    expect(requests).toHaveLength(1);
+  });
+});

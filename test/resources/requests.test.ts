@@ -313,6 +313,20 @@ const rows: [string, Call, string, string, unknown?][] = [
   ],
   ["applications.listShadowAi", (c) => c.applications.listShadowAi("t1"), "GET", "/v1/organizations/t1/oidc/clients/shadow-ai"],
   ["applications.markReviewed", (c) => c.applications.markReviewed("t1", "a1"), "POST", "/v1/organizations/t1/oidc/clients/a1/review"],
+  ["applications.approve", (c) => c.applications.approve("t1", "a1"), "POST", "/v1/organizations/t1/oidc/clients/a1/approve"],
+  [
+    "applications.getSelfRegistrationPolicy",
+    (c) => c.applications.getSelfRegistrationPolicy("t1"),
+    "GET",
+    "/v1/organizations/t1/oidc/dynamic-registration",
+  ],
+  [
+    "applications.setSelfRegistrationPolicy",
+    (c) => c.applications.setSelfRegistrationPolicy("t1", { enabled: true, approval_mode: "approval", trusted_domains: ["claude.ai"] }),
+    "PUT",
+    "/v1/organizations/t1/oidc/dynamic-registration",
+    { enabled: true, approval_mode: "approval", trusted_domains: ["claude.ai"] },
+  ],
   ["applications.resources.list", (c) => c.applications.resources.list("t1"), "GET", "/v1/organizations/t1/oidc/resources"],
   [
     "applications.resources.create",

@@ -39,11 +39,15 @@ describe("the package", () => {
         "WEBHOOK_EVENT_TYPES",
         "WEBHOOK_HEADERS",
         "WebhookVerificationError",
+        "challengeFor",
         "constructWebhookEvent",
         "createTokenVerifierFromDiscovery",
         "discover",
+        "protectedResourceMetadata",
+        "protectedResourceMetadataFromDiscovery",
         "signWebhookPayload",
         "verifyWebhookSignature",
+        "wwwAuthenticate",
       ].sort(),
     );
   });
