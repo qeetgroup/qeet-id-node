@@ -360,6 +360,88 @@ const rows: [string, Call, string, string, unknown?][] = [
     "/v1/organizations/t1/service-principals/sp1/rotate-secret",
     { overlap_hours: 48 },
   ],
+  ["workloadIdentity.presets", (c) => c.workloadIdentity.presets("t1"), "GET", "/v1/organizations/t1/workload-identity-presets"],
+  [
+    "workloadIdentity.trustSources.list",
+    (c) => c.workloadIdentity.trustSources.list("t1"),
+    "GET",
+    "/v1/organizations/t1/workload-trust-sources",
+  ],
+  [
+    "workloadIdentity.trustSources.create",
+    (c) =>
+      c.workloadIdentity.trustSources.create("t1", {
+        name: "CI",
+        platform: "github_actions",
+        issuer: "https://token.actions.githubusercontent.com",
+        audience: "https://id.qeet.in",
+      }),
+    "POST",
+    "/v1/organizations/t1/workload-trust-sources",
+    { name: "CI", platform: "github_actions", issuer: "https://token.actions.githubusercontent.com", audience: "https://id.qeet.in" },
+  ],
+  [
+    "workloadIdentity.trustSources.get",
+    (c) => c.workloadIdentity.trustSources.get("t1", "ts1"),
+    "GET",
+    "/v1/organizations/t1/workload-trust-sources/ts1",
+  ],
+  [
+    "workloadIdentity.trustSources.update",
+    (c) => c.workloadIdentity.trustSources.update("t1", "ts1", { disabled: true }),
+    "PATCH",
+    "/v1/organizations/t1/workload-trust-sources/ts1",
+    { disabled: true },
+  ],
+  [
+    "workloadIdentity.trustSources.delete",
+    (c) => c.workloadIdentity.trustSources.delete("t1", "ts1"),
+    "DELETE",
+    "/v1/organizations/t1/workload-trust-sources/ts1",
+  ],
+  [
+    "workloadIdentity.trustSources.test",
+    (c) => c.workloadIdentity.trustSources.test("t1", "ts1", { token: "eyJ" }),
+    "POST",
+    "/v1/organizations/t1/workload-trust-sources/ts1/test",
+    { token: "eyJ" },
+  ],
+  [
+    "workloadIdentity.rules.list",
+    (c) => c.workloadIdentity.rules.list("t1", "ts1"),
+    "GET",
+    "/v1/organizations/t1/workload-trust-sources/ts1/rules",
+  ],
+  [
+    "workloadIdentity.rules.create",
+    (c) =>
+      c.workloadIdentity.rules.create("t1", "ts1", {
+        service_principal_id: "sp1",
+        conditions: [{ claim: "sub", value: "repo:octo-org/app:ref:refs/heads/main" }],
+      }),
+    "POST",
+    "/v1/organizations/t1/workload-trust-sources/ts1/rules",
+    { service_principal_id: "sp1", conditions: [{ claim: "sub", value: "repo:octo-org/app:ref:refs/heads/main" }] },
+  ],
+  [
+    "workloadIdentity.rules.get",
+    (c) => c.workloadIdentity.rules.get("t1", "ts1", "r1"),
+    "GET",
+    "/v1/organizations/t1/workload-trust-sources/ts1/rules/r1",
+  ],
+  [
+    "workloadIdentity.rules.update",
+    (c) => c.workloadIdentity.rules.update("t1", "ts1", "r1", { disabled: true }),
+    "PATCH",
+    "/v1/organizations/t1/workload-trust-sources/ts1/rules/r1",
+    { disabled: true },
+  ],
+  [
+    "workloadIdentity.rules.delete",
+    (c) => c.workloadIdentity.rules.delete("t1", "ts1", "r1"),
+    "DELETE",
+    "/v1/organizations/t1/workload-trust-sources/ts1/rules/r1",
+  ],
   [
     "samlConnections.create",
     (c) => c.samlConnections.create("t1", { name: "Okta" }),

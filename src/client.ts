@@ -24,6 +24,7 @@ import { SamlConnections, SamlServiceProviders } from "./resources/federation/sa
 import { Scim } from "./resources/federation/scim.js";
 import { ServicePrincipals } from "./resources/federation/service-principals.js";
 import { SocialProviders } from "./resources/federation/social-providers.js";
+import { WorkloadIdentity } from "./resources/federation/workload-identity.js";
 import { Branding } from "./resources/identity/branding.js";
 import { Domains } from "./resources/identity/domains.js";
 import { Groups } from "./resources/identity/groups.js";
@@ -101,6 +102,8 @@ export class QeetID {
   readonly oauth: OAuth;
   readonly applications: Applications;
   readonly servicePrincipals: ServicePrincipals;
+  /** Workload identity federation: trust sources and their rules. */
+  readonly workloadIdentity: WorkloadIdentity;
   readonly samlConnections: SamlConnections;
   readonly samlServiceProviders: SamlServiceProviders;
   readonly ldapConnections: LdapConnections;
@@ -164,6 +167,7 @@ export class QeetID {
     this.oauth = new OAuth(http);
     this.applications = new Applications(http);
     this.servicePrincipals = new ServicePrincipals(http);
+    this.workloadIdentity = new WorkloadIdentity(http);
     this.samlConnections = new SamlConnections(http);
     this.samlServiceProviders = new SamlServiceProviders(http);
     this.ldapConnections = new LdapConnections(http);

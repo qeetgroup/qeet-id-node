@@ -113,7 +113,7 @@ field names (`display_name`, `created_at`).
 |:--|:--|
 | 👥 **Identity** | `organizations` (the organization) · `domains` · `users` · `groups` · `invitations` · `branding` |
 | 🛡️ **Access** | `roles` · `permissions` · `relationships` (ReBAC tuples) · `decisions` (OpenID AuthZEN) · `authPolicies` · `securityPolicies` · `ipRules` · `threatDetection` (bots, risk, anomalies) |
-| 🌐 **Federation** | `oauth` · `applications` (OAuth/OpenID clients and RFC 8707 resources) · `servicePrincipals` · `samlConnections` · `samlServiceProviders` · `ldapConnections` · `scim` · `socialProviders` · `adminPortalLinks` |
+| 🌐 **Federation** | `oauth` · `applications` (OAuth/OpenID clients and RFC 8707 resources) · `servicePrincipals` · `workloadIdentity` · `samlConnections` · `samlServiceProviders` · `ldapConnections` · `scim` · `socialProviders` · `adminPortalLinks` |
 | 🛠️ **Developer** | `apiKeys` · `agents` · `verifiableCredentials` · `authHooks` · `webhooks` · `secrets` · `tokenVault` |
 | 📊 **Operations** | `auditLogs` · `analytics` · `billing` · `gdpr` · `emailTemplates` · `retention` · `logSinks` · `rateLimits` |
 
@@ -334,6 +334,40 @@ The token endpoints' errors are thrown as `OAuthError`, with `code` set to the R
 `slow_down`, `access_denied` and `expired_token`. Grants are never retried. Client credentials travel in the
 form body and are never logged. A token cache for machine-to-machine calls is in
 [examples/machine-to-machine.ts](examples/machine-to-machine.ts).
+
+## ☁️ Workload identity federation
+
+A workload swaps its own token for a service principal's, so it holds no secret: the organization trusts the
+platform's issuer (a workload trust source) and a rule maps the workload's claims to the principal.
+`WorkloadTokenProvider` asks for a fresh identity token at each exchange (a trust source may take each token once)
+and reuses the access token until shortly before it expires.
+
+```ts
+import {
+  QeetID, WorkloadTokenProvider, azureManagedIdentityToken, githubActionsIdentityToken,
+  googleIdentityToken, identityTokenFromEnv, identityTokenFromFile,
+} from "@qeet-id/node";
+
+const provider = new WorkloadTokenProvider({
+  client: new QeetID(), // no API key needed for the exchange
+  trustSourceId: process.env.QEET_ID_TRUST_SOURCE_ID,
+  identityToken: githubActionsIdentityToken("https://id.qeet.in"), // the job needs permissions: id-token: write
+});
+const accessToken = await provider.getToken(); // Authorization: Bearer <accessToken>
+
+identityTokenFromEnv("QEET_ID_TOKEN");                            // GitLab CI: id_tokens: { QEET_ID_TOKEN: { aud: … } }
+identityTokenFromFile("/var/run/secrets/qeet-id/token");          // Kubernetes projected service account token
+googleIdentityToken("https://id.qeet.in");                        // Google Cloud metadata server
+azureManagedIdentityToken({ resource: "api://<app-id>" });        // Azure managed identity (IMDS or App Service)
+async () => (await sts.send(new GetWebIdentityTokenCommand({ /* Audience */ }))).WebIdentityToken!; // AWS
+```
+
+With no `trustSourceId` and `identityToken`, the provider reads `QEET_ID_TRUST_SOURCE_ID` and
+`QEET_ID_IDENTITY_TOKEN_FILE` (else `QEET_ID_IDENTITY_TOKEN`). `qeetId.oauth.workloadTokenGrant({ audience, subject_token })`
+runs one exchange. Refusals throw an `OAuthError`: `invalid_target` (unknown or disabled trust source),
+`invalid_request` (the token isn't accepted: the same answer whatever failed, with the reason in the organization's
+audit log; `workloadIdentity.trustSources.test` explains a token), `invalid_scope`, or `unauthorized_client` (the
+principal is disabled). `qeetId.workloadIdentity` manages trust sources, their rules and the platform presets.
 
 ## 🗂️ Directory sign-in
 
