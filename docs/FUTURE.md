@@ -28,6 +28,10 @@ them: a person's sessions, second factors, passkeys, email change and account ex
 approval steps of the device and backchannel flows; the token vault's connect flow and a person's own
 connected accounts; notifications; Qeet AI conversations. The browser SDK and hosted pages cover them.
 
+Creating, joining and resetting a test organization refuse an API key or a service
+(`organization.test_needs_person`), and deleting or resetting one needs a recent step-up, which an API key
+can't give: `organizations.testOrganizations` only lists and reads them. The console does the rest.
+
 ## Waiting on the API
 
 - A brokered call for the token vault, so code never handles a raw third-party token

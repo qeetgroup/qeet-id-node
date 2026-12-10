@@ -128,6 +128,23 @@ The SDK covers the calls an API key may make. A person's own account (their sess
 email changes) is theirs to manage through the hosted pages. What isn't wrapped yet is listed in
 [docs/FUTURE.md](docs/FUTURE.md).
 
+### 🧪 Test organizations
+
+A test organization is an organization of its own for development or staging, under yours: its people,
+applications and settings are its own, it has your plan, and it isn't billed. An API key may list and read
+them; creating, joining, resetting and deleting one are a person's actions in the console, and refuse an API key
+(`organization.test_needs_person`, or `step_up_required`).
+
+```ts
+const { data: tests, truncated } = await qeetId.organizations.testOrganizations.list(organizationId);
+const staging = await qeetId.organizations.testOrganizations.get(organizationId, testOrganizationId);
+staging.parent_organization_id; // the parent; null on any other organization
+```
+
+Every token issued in a test organization carries `test_organization: true` (`AccessTokenClaims`, introspection);
+it's absent anywhere else, so your API can tell a test sign-in from a real one. Billing changes inside one are
+refused with `ConflictError` `organization.test_billed_by_parent`.
+
 ## 🚨 Errors
 
 Every failure is thrown. Branch on the class or on `code`, never on `message`.

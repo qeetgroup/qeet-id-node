@@ -22,6 +22,18 @@ const rows: [string, Call, string, string, unknown?][] = [
   ["organizations.delete", (c) => c.organizations.delete("t1"), "DELETE", "/v1/organizations/t1"],
   ["organizations.cancelDeletion", (c) => c.organizations.cancelDeletion("t1"), "POST", "/v1/organizations/t1/deletion/cancel"],
   [
+    "organizations.testOrganizations.list",
+    (c) => c.organizations.testOrganizations.list("t1"),
+    "GET",
+    "/v1/organizations/t1/test-organizations",
+  ],
+  [
+    "organizations.testOrganizations.get",
+    (c) => c.organizations.testOrganizations.get("t1", "to1"),
+    "GET",
+    "/v1/organizations/t1/test-organizations/to1",
+  ],
+  [
     "domains.create",
     (c) => c.domains.create("t1", { domain: "brightleaffoods.in" }),
     "POST",

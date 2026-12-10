@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Test organizations:** `qeetId.organizations.testOrganizations.list(organizationId)` and
+  `.get(organizationId, testOrganizationId)`, and `Organization.parent_organization_id`, set only on a
+  test organization. Creating, joining, resetting and deleting one refuse API keys, so they aren't wrapped.
+- **`test_organization`** on `AccessTokenClaims` and `Introspection`: `true` on a token issued in a test
+  organization, absent elsewhere.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
