@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { AuthenticationError, OAuthError, PermissionDeniedError, QeetID, type OAuthErrorCode } from "../../src/index.js";
+import {
+  AuthenticationError,
+  OAuthError,
+  PermissionDeniedError,
+  QeetID,
+  delegationChain,
+  isDelegated,
+  type OAuthErrorCode,
+} from "../../src/index.js";
 import { envelope, mockClient, mockFetch } from "../helpers/mock-fetch.js";
 
 const client = { client_id: "app_reporting", client_secret: "cs_fixture_value" };
@@ -154,6 +162,42 @@ describe("introspection, revocation and the device and backchannel flows", () =>
       client_id: "rs",
       client_secret: "s",
     });
+  });
+
+  it("asks introspection to explain a delegation chain, and reads the chain", async () => {
+    const act = {
+      sub: "agent-b",
+      actor_type: "agent",
+      agent_id: "agent-b",
+      act: { sub: "agent-a", actor_type: "agent", agent_id: "agent-a" },
+    };
+    const delegation = {
+      token_id: "t2",
+      subject: { sub: "u1", actor_type: "user" },
+      chain: [
+        { sub: "agent-a", actor_type: "agent", agent_id: "agent-a" },
+        { sub: "agent-b", actor_type: "agent", agent_id: "agent-b" },
+      ],
+      scope: ["files.read"],
+      depth: 2,
+      max_depth: 2,
+      complete: true,
+      hops: [],
+      summary: "agent agent-a, then agent agent-b acts for user u1 with files.read, 2 of at most 2 exchanges deep.",
+      trace: ["subject: user u1", "depth 2 of at most 2"],
+    };
+    const { client: qeetId, requests } = mockClient([{ body: { active: true, sub: "u1", exchange_depth: 2, act, delegation } }]);
+    const result = await qeetId.oauth.introspect("tok", { client_id: "rs", client_secret: "s" }, { explain: true });
+    expect(Object.fromEntries(requests[0]?.form ?? [])).toEqual({ token: "tok", client_id: "rs", client_secret: "s", explain: "true" });
+    expect(isDelegated(result)).toBe(true);
+    expect(delegationChain(result.act).map((a) => a.sub)).toEqual(["agent-a", "agent-b"]);
+    expect(delegationChain(result.act)[0]).not.toHaveProperty("act");
+    expect(result.delegation?.summary).toContain("acts for user u1");
+  });
+
+  it("reads no chain on a person's own token", () => {
+    expect(delegationChain(undefined)).toEqual([]);
+    expect(isDelegated({})).toBe(false);
   });
 
   it("maps introspection's envelope errors, such as a public client's 401", async () => {

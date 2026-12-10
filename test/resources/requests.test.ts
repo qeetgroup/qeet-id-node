@@ -315,6 +315,30 @@ const rows: [string, Call, string, string, unknown?][] = [
   ["applications.markReviewed", (c) => c.applications.markReviewed("t1", "a1"), "POST", "/v1/organizations/t1/oidc/clients/a1/review"],
   ["applications.resources.list", (c) => c.applications.resources.list("t1"), "GET", "/v1/organizations/t1/oidc/resources"],
   [
+    "applications.delegation.getPolicy",
+    (c) => c.applications.delegation.getPolicy("t1"),
+    "GET",
+    "/v1/organizations/t1/oidc/delegation-policy",
+  ],
+  [
+    "applications.delegation.setPolicy",
+    (c) =>
+      c.applications.delegation.setPolicy("t1", {
+        max_depth: 2,
+        scopes: ["files.read"],
+        may_act: { actor_types: ["agent"], actors: null, agents_act_for: "sponsor" },
+      }),
+    "PUT",
+    "/v1/organizations/t1/oidc/delegation-policy",
+    { max_depth: 2, scopes: ["files.read"], may_act: { actor_types: ["agent"], actors: null, agents_act_for: "sponsor" } },
+  ],
+  [
+    "applications.delegation.explain",
+    (c) => c.applications.delegation.explain("t1", "tok1"),
+    "GET",
+    "/v1/organizations/t1/oidc/delegations/tok1",
+  ],
+  [
     "applications.resources.create",
     (c) => c.applications.resources.create("t1", { identifier: "https://mcp.brightleaffoods.in" }),
     "POST",

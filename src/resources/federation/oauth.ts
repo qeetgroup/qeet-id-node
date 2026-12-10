@@ -3,6 +3,8 @@ import type { RequestOptions } from "../../core/options.js";
 import type { CursorPageParams, ListResult, PagePromise } from "../../core/pagination.js";
 import { ApiResource, path } from "../../core/resource.js";
 import { requestToken } from "./token-endpoint.js";
+import type { DelegationAct } from "../../tokens/delegation.js";
+import type { DelegationExplanation } from "./delegation.js";
 
 /**
  * An OAuth client's credentials. A public client (a browser or mobile app)
@@ -62,7 +64,7 @@ export interface TokenExchangeGrantParams extends ClientCredentials {
   subject_token: string;
   /** Only `urn:ietf:params:oauth:token-type:access_token` is supported (the default). */
   subject_token_type?: string;
-  /** The delegate acting for the subject, such as an AI agent's token; the result carries an `act` claim. */
+  /** The acting agent's, service principal's or person's own token; the result's `act` names it, nesting the subject token's chain. */
   actor_token?: string;
   actor_token_type?: string;
   requested_token_type?: string;
@@ -140,9 +142,18 @@ export interface Introspection {
   sid?: string;
   actor_type?: "user" | "service" | "agent" | (string & {});
   agent_id?: string;
-  /** RFC 8693: the party acting for the subject. */
-  act?: { sub: string };
+  /** RFC 8693 §4.1: the current actor, with the earlier ones nested; `delegationChain` lists them. */
+  act?: DelegationAct;
+  /** How many token exchanges produced the token. */
+  exchange_depth?: number;
+  /** With `explain: true`: the delegation chain explained hop by hop. */
+  delegation?: DelegationExplanation;
   [claim: string]: unknown;
+}
+
+export interface IntrospectParams extends TokenTypeHint {
+  /** Adds `delegation`, the token's chain explained hop by hop, to an active access token's answer. */
+  explain?: boolean;
 }
 
 /** A person's consent to an application. */
@@ -319,13 +330,12 @@ export class OAuth extends ApiResource {
   async introspect(
     token: string,
     client: Required<ClientCredentials>,
-    params: TokenTypeHint = {},
+    params: IntrospectParams = {},
     options?: RequestOptions,
   ): Promise<Introspection> {
-    return this._request(
-      { method: "POST", path: "/oauth/introspect", form: { token, ...params, ...client }, authenticate: false, retrySafe: true },
-      options,
-    );
+    const { explain, ...hint } = params;
+    const form = { token, ...hint, ...client, explain: explain ? "true" : undefined };
+    return this._request({ method: "POST", path: "/oauth/introspect", form, authenticate: false, retrySafe: true }, options);
   }
 
   /**

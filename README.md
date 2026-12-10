@@ -335,6 +335,41 @@ The token endpoints' errors are thrown as `OAuthError`, with `code` set to the R
 form body and are never logged. A token cache for machine-to-machine calls is in
 [examples/machine-to-machine.ts](examples/machine-to-machine.ts).
 
+### 🤖 Agents acting for people: delegation chains
+
+`tokenExchangeGrant` with an `actor_token` hands a person's work to an AI agent (RFC 8693). The token keeps the
+person as `sub` and names the agent in `act`; when the agent hands work on, the sub-agent goes outermost and the
+agent nests beneath it. Scopes only ever narrow: the person's, what the agent holds, the organization's list.
+
+```ts
+import { delegationChain, isDelegated } from "@qeet-id/node";
+
+// The planner agent acts for Ada; then it hands one task to the writer agent.
+const forPlanner = await qeetId.oauth.tokenExchangeGrant({ client_id, client_secret, subject_token: adasToken, actor_token: plannerToken });
+const forWriter = await qeetId.oauth.tokenExchangeGrant({
+  client_id, client_secret, subject_token: forPlanner.access_token, actor_token: writerToken, scope: "files.read",
+});
+
+// In the MCP server: who is acting, first to last, and why the token holds what it holds.
+const claims = await verifier.verify(bearerToken);
+if (isDelegated(claims)) delegationChain(claims.act).forEach((a) => console.log(a.actor_type, a.sub, "for", claims.sub));
+const explained = await qeetId.oauth.introspect(bearerToken, { client_id, client_secret }, { explain: true });
+explained.delegation?.summary; // "agent …, then agent … acts for user … with files.read, 2 of at most 2 exchanges deep."
+explained.delegation?.trace;   // one line per hop: the application, the actor, the scopes granted and removed, and why
+```
+
+Introspection answers `active: false` as soon as any agent in the chain is suspended or stopped by the kill switch.
+The organization's ceilings, and the explanation of any delegated token from its audit event:
+
+```ts
+await qeetId.applications.delegation.setPolicy(orgId, {
+  max_depth: 2, // person → agent → sub-agent, no deeper
+  scopes: ["files.read", "mail.draft"], // the only scopes agents may be given
+  may_act: { actor_types: ["agent"], actors: null, agents_act_for: "sponsor" },
+});
+await qeetId.applications.delegation.explain(orgId, tokenIdFromAuditEvent);
+```
+
 ## 🗂️ Directory sign-in
 
 `ldapConnections.authenticate` signs a person in with their directory password. The result is tokens, or a
