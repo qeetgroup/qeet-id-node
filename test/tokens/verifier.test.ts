@@ -74,6 +74,14 @@ describe("TokenVerifier", () => {
     expect(server.calls).toEqual(["https://api.id.qeet.in/.well-known/jwks.json"]);
   });
 
+  it("returns test_organization on a test organization's token, and leaves it out elsewhere", async () => {
+    const key = await signingKey("k1");
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [key.jwk]).fetch });
+
+    expect((await verifier.verify(await sign(key, claims({ test_organization: true })))).test_organization).toBe(true);
+    expect((await verifier.verify(await sign(key, claims()))).test_organization).toBeUndefined();
+  });
+
   it("caches the keys: a second token costs no request", async () => {
     const key = await signingKey("k1");
     const server = jwks(() => [key.jwk]);

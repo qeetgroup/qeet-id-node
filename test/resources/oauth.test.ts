@@ -143,10 +143,11 @@ describe("the other grants at the same token endpoint", () => {
 describe("introspection, revocation and the device and backchannel flows", () => {
   it("introspects as the client, with the credentials in the form", async () => {
     const { client: qeetId, requests } = mockClient([
-      { body: { active: true, aud: "https://mcp.example", scope: "files:read", sub: "u1" } },
+      { body: { active: true, aud: "https://mcp.example", scope: "files:read", sub: "u1", test_organization: true } },
     ]);
     const result = await qeetId.oauth.introspect("tok", { client_id: "rs", client_secret: "s" }, { token_type_hint: "access_token" });
     expect(result.active).toBe(true);
+    expect(result.test_organization).toBe(true);
     expect(requests[0]?.path).toBe("/oauth/introspect");
     expect(Object.fromEntries(requests[0]?.form ?? [])).toEqual({
       token: "tok",

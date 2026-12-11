@@ -142,6 +142,8 @@ export interface Introspection {
   agent_id?: string;
   /** RFC 8693: the party acting for the subject. */
   act?: { sub: string };
+  /** `true` on a token of a test organization; absent for any other organization. */
+  test_organization?: boolean;
   [claim: string]: unknown;
 }
 
