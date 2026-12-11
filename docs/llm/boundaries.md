@@ -38,7 +38,7 @@ name is a semver promise.
 | Boundary | Enforcement |
 | --- | --- |
 | API key → wire | `src/core/http.ts` — private field; never logged, never in an error; https only |
-| Token → claims | `src/tokens/verifier.ts` — ES256, known kid, issuer and audience required |
+| Token → claims | `src/tokens/verifier.ts` — ES256 or ML-DSA-65/87 in its key's own algorithm, known kid, issuer and audience required |
 | Webhook body → event | `src/webhooks/verify.ts` — HMAC over timestamp and body, constant-time, replay window |
 | Retry → side effects | `src/core/retry.ts` and `src/core/http.ts` — writes retried only with an idempotency key |
 | Identifier → path | `src/core/resource.ts` — percent-encoded; empty and dot segments refused |
