@@ -26,7 +26,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter and `Retry-After`, only for requests that can't act twice. Idempotency keys sent automatically on the nine creates the API makes idempotent |
 | 📄 **Pagination** | `for await` walks every item across pages; whole lists come as `{ data, truncated }` |
 | 🪝 **Webhooks** | Timestamped HMAC-SHA256 verification, constant-time, two secrets during a rotation, a five-minute replay window, typed events |
-| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience |
+| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience; ML-DSA-65/87 (post-quantum) with `postQuantum` |
 | 🤝 **OAuth** | Client credentials (with `expires_in`), authorization code, refresh, token exchange, device and CIBA grants, introspection, revocation, a token guard |
 | 🪶 **Lean** | No runtime dependencies (`fetch`, Web Crypto and `node:crypto` only), ES module and CommonJS builds, one file per module for tree shaking |
 
@@ -291,9 +291,25 @@ claims.sub; claims.organization_id; claims.scope;
 ```
 
 Or configure it directly with `new TokenVerifier({ issuer, audience, jwksUrl })`. Both `issuer` and `audience`
-are required. The verifier accepts ES256 only, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
+are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
 with 30 seconds of clock tolerance (`clockToleranceSeconds`), caches the keys for five minutes, and refetches
 them for an unknown `kid` at most every 30 seconds.
+
+### ML-DSA (post-quantum) tokens
+
+An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256.
+Their keys are published apart, at `pq_jwks_uri` (`/.well-known/jwks-pq.json`). Pass `postQuantum: true` to
+read that key set:
+
+```ts
+const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api.brightleaffoods.in", postQuantum: true });
+```
+
+It then verifies ES256 and ML-DSA tokens alike, each only with a key published for its own algorithm, so
+`none`, HMAC and algorithm confusion are refused. ML-DSA needs Node.js 24.7 or later, where Web Crypto has it
+(Node prints an experimental-feature warning the first time); on an older runtime an ML-DSA token is refused
+with `unsupported_algorithm` and ES256 tokens still verify. ML-DSA tokens are larger: about 4.4 KB
+(ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 A token verified offline stays valid until it expires, even if its session was revoked. Where revocation must
 take effect at once, introspect instead:

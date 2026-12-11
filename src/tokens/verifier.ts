@@ -38,8 +38,14 @@ export interface TokenVerifierOptions {
   issuer: string;
   /** The audience the token's `aud` must include: the platform audience, or your service's RFC 8707 resource identifier. Any one of a list will do. */
   audience: string | readonly string[];
-  /** The JWKS document. Default: `{baseUrl}/.well-known/jwks.json`. */
+  /** The JWKS document. Default: `{baseUrl}/.well-known/jwks.json`, or `{baseUrl}/.well-known/jwks-pq.json` with `postQuantum`. */
   jwksUrl?: string;
+  /**
+   * Verify the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (RFC 9964) too: reads the
+   * key set that holds the ML-DSA keys (`pq_jwks_uri`). Needs Node.js 24.7 or later; on an older
+   * runtime ML-DSA tokens are refused with `unsupported_algorithm`. ES256 tokens verify either way.
+   */
+  postQuantum?: boolean;
   /** The API's base URL, used when `jwksUrl` isn't given. Default `https://api.id.qeet.in`. */
   baseUrl?: string;
   /** Leeway for clock differences when checking `exp`, `nbf` and `iat`, in seconds. Default 30. */
@@ -54,6 +60,10 @@ const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 const JWKS_TIMEOUT_MS = 10_000;
 const MAX_TOKEN_LENGTH = 16 * 1024;
+/** Each accepted algorithm and the length of its signature, in bytes. */
+const SIGNATURE_BYTES: Readonly<Record<string, number>> = { ES256: 64, "ML-DSA-65": 3309, "ML-DSA-87": 4627 };
+/** The ML-DSA algorithms (FIPS 204, RFC 9964) a Qeet ID application may choose. */
+const ML_DSA_ALGORITHMS: ReadonlySet<string> = new Set(["ML-DSA-65", "ML-DSA-87"]);
 const DEFAULT_CLOCK_TOLERANCE_SECONDS = 30;
 
 interface Jwk {
@@ -61,16 +71,26 @@ interface Jwk {
   crv?: string;
   x?: string;
   y?: string;
+  /** An AKP (ML-DSA) key's public key. */
+  pub?: string;
   kid?: string;
   use?: string;
   alg?: string;
 }
 
+/** A published key and the one algorithm it verifies. */
+interface VerificationKey {
+  alg: string;
+  key: CryptoKey;
+}
+
 /**
  * Verifies Qeet ID access tokens locally, against the issuer's published
  * signing keys (JWKS), with Web Crypto: no network call per token once the
- * keys are cached. Checks the ES256 signature, `iss`, `aud`, `exp`, `nbf` and
- * `iat`. Create one per process and reuse it.
+ * keys are cached. Checks the signature (ES256, or ML-DSA-65/87 for an
+ * application that chose it, with `postQuantum`), `iss`, `aud`, `exp`, `nbf`
+ * and `iat`. A token is accepted only in its key's own algorithm, so `none`,
+ * HMAC and algorithm confusion are refused. Create one per process and reuse it.
  *
  * Offline verification accepts a token until it expires (minutes) even if
  * its session was revoked meanwhile. Where revocation must take effect at
@@ -82,7 +102,9 @@ export class TokenVerifier {
   readonly jwksUrl: string;
   readonly #clockToleranceMs: number;
   readonly #fetch: typeof fetch;
-  #keys: Map<string, CryptoKey> | undefined;
+  #keys: Map<string, VerificationKey> | undefined;
+  /** Kids of published ML-DSA keys this runtime can't use, and their algorithm. */
+  #unsupported = new Map<string, string>();
   #fetchedAt = 0;
   #lastRefreshAttempt = 0;
   #refreshing: Promise<void> | undefined;
@@ -97,7 +119,8 @@ export class TokenVerifier {
     if (!Number.isFinite(tolerance) || tolerance < 0) throw new RangeError("clockToleranceSeconds must be 0 or more.");
     this.issuer = options.issuer;
     this.audiences = Object.freeze(audiences);
-    this.jwksUrl = options.jwksUrl ?? `${trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL)}/.well-known/jwks.json`;
+    const keySet = options.postQuantum === true ? "jwks-pq.json" : "jwks.json";
+    this.jwksUrl = options.jwksUrl ?? `${trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL)}/.well-known/${keySet}`;
     this.#clockToleranceMs = tolerance * 1000;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
@@ -110,22 +133,22 @@ export class TokenVerifier {
     const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
 
     const header = decodeJson(headerPart);
-    if (header.alg !== "ES256") throw new TokenVerificationError("unsupported_algorithm", "Only ES256 tokens are accepted.");
+    const alg = header.alg;
+    if (typeof alg !== "string" || SIGNATURE_BYTES[alg] === undefined) {
+      throw new TokenVerificationError("unsupported_algorithm", "Only ES256, ML-DSA-65 and ML-DSA-87 tokens are accepted.");
+    }
     if (header.crit !== undefined)
       throw new TokenVerificationError("malformed_token", "The token has critical header parameters this verifier doesn't understand.");
     if (typeof header.kid !== "string" || header.kid === "")
       throw new TokenVerificationError("unknown_key", "The token names no signing key (kid).");
 
     const key = await this.#key(header.kid);
+    if (key.alg !== alg) throw new TokenVerificationError("unsupported_algorithm", "The token isn't signed with its key's algorithm.");
     const signature = decodeBase64Url(signaturePart);
-    if (signature.byteLength !== 64)
-      throw new TokenVerificationError("invalid_signature", "The token's signature is not an ES256 signature.");
-    const valid = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      signature,
-      new TextEncoder().encode(`${headerPart}.${payloadPart}`),
-    );
+    if (signature.byteLength !== SIGNATURE_BYTES[alg])
+      throw new TokenVerificationError("invalid_signature", `The token's signature is not an ${alg} signature.`);
+    const params = alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: alg };
+    const valid = await crypto.subtle.verify(params, key.key, signature, new TextEncoder().encode(`${headerPart}.${payloadPart}`));
     if (!valid) throw new TokenVerificationError("invalid_signature", "The token's signature is not valid.");
 
     const claims = decodeJson(payloadPart) as Partial<AccessTokenClaims>;
@@ -147,7 +170,7 @@ export class TokenVerifier {
     return claims as AccessTokenClaims;
   }
 
-  async #key(kid: string): Promise<CryptoKey> {
+  async #key(kid: string): Promise<VerificationKey> {
     if (!this.#keys || Date.now() - this.#fetchedAt > JWKS_CACHE_TTL_MS) {
       await this.#refresh(true);
     }
@@ -157,7 +180,13 @@ export class TokenVerifier {
       await this.#refresh(false);
       key = this.#keys?.get(kid);
     }
-    if (!key) throw new TokenVerificationError("unknown_key", "The token's signing key is not among the issuer's keys.");
+    if (!key) {
+      const alg = this.#unsupported.get(kid);
+      if (alg !== undefined) {
+        throw new TokenVerificationError("unsupported_algorithm", `This runtime can't verify ${alg} (Node.js 24.7 or later can).`);
+      }
+      throw new TokenVerificationError("unknown_key", "The token's signing key is not among the issuer's keys.");
+    }
     return key;
   }
 
@@ -188,25 +217,34 @@ export class TokenVerifier {
     } catch (error) {
       throw new TokenVerificationError("jwks_unavailable", "The issuer's signing keys could not be fetched.", { cause: error });
     }
-    const keys = new Map<string, CryptoKey>();
+    const keys = new Map<string, VerificationKey>();
+    const unsupported = new Map<string, string>();
     for (const jwk of Array.isArray(document?.keys) ? document.keys : []) {
-      if (jwk.kty !== "EC" || jwk.crv !== "P-256" || !jwk.kid || !jwk.x || !jwk.y) continue;
-      if (jwk.use !== undefined && jwk.use !== "sig") continue;
-      if (jwk.alg !== undefined && jwk.alg !== "ES256") continue;
+      if (!jwk.kid || (jwk.use !== undefined && jwk.use !== "sig")) continue;
       try {
-        const key = await crypto.subtle.importKey(
-          "jwk",
-          { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, ext: true },
-          { name: "ECDSA", namedCurve: "P-256" },
-          false,
-          ["verify"],
-        );
-        keys.set(jwk.kid, key);
+        if (jwk.kty === "EC" && jwk.crv === "P-256" && jwk.x && jwk.y && (jwk.alg === undefined || jwk.alg === "ES256")) {
+          const key = await crypto.subtle.importKey(
+            "jwk",
+            { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, ext: true },
+            { name: "ECDSA", namedCurve: "P-256" },
+            false,
+            ["verify"],
+          );
+          keys.set(jwk.kid, { alg: "ES256", key });
+        } else if (jwk.kty === "AKP" && jwk.pub && jwk.alg !== undefined && ML_DSA_ALGORITHMS.has(jwk.alg)) {
+          // RFC 9964: an AKP key always names its algorithm, and verifies that one alone.
+          unsupported.set(jwk.kid, jwk.alg);
+          const akp = { kty: "AKP", alg: jwk.alg, pub: jwk.pub, ext: true };
+          const key = await crypto.subtle.importKey("jwk", akp, { name: jwk.alg }, false, ["verify"]);
+          unsupported.delete(jwk.kid);
+          keys.set(jwk.kid, { alg: jwk.alg, key });
+        }
       } catch {
-        // A malformed key is skipped; the others still verify.
+        // A malformed key, or an ML-DSA key on a runtime without ML-DSA, is skipped; the others still verify.
       }
     }
     this.#keys = keys;
+    this.#unsupported = unsupported;
     this.#fetchedAt = Date.now();
   }
 }

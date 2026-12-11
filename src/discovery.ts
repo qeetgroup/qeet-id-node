@@ -11,6 +11,8 @@ export interface DiscoveryDocument {
   authorization_endpoint: string;
   token_endpoint: string;
   jwks_uri: string;
+  /** Every signing key, the ML-DSA (AKP) ones included: the key set for applications signed with ML-DSA. */
+  pq_jwks_uri?: string;
   userinfo_endpoint?: string;
   revocation_endpoint?: string;
   introspection_endpoint?: string;
@@ -72,16 +74,17 @@ export async function discover(options: DiscoverOptions = {}): Promise<Discovery
 
 /**
  * Builds a `TokenVerifier` from the discovery document: its `issuer` and
- * `jwks_uri`. One network call; reuse the verifier.
+ * `jwks_uri` (`pq_jwks_uri` with `postQuantum`). One network call; reuse the verifier.
  */
 export async function createTokenVerifierFromDiscovery(
-  options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "clockToleranceSeconds">,
+  options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "clockToleranceSeconds" | "postQuantum">,
 ): Promise<TokenVerifier> {
   const document = await discover(options);
+  const pqKeySet = options.postQuantum === true && typeof document.pq_jwks_uri === "string" ? document.pq_jwks_uri : undefined;
   return new TokenVerifier({
     issuer: document.issuer,
     audience: options.audience,
-    jwksUrl: document.jwks_uri,
+    jwksUrl: pqKeySet ?? document.jwks_uri,
     ...(options.clockToleranceSeconds === undefined ? {} : { clockToleranceSeconds: options.clockToleranceSeconds }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });

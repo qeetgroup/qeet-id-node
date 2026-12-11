@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery } from "../../src/index.js";
 
 const ISSUER = "https://api.id.qeet.in";
@@ -226,5 +226,113 @@ describe("TokenVerifier", () => {
       "https://api.test.id.qeet.in/.well-known/openid-configuration",
       "https://api.test.id.qeet.in/.well-known/jwks.json",
     ]);
+  });
+});
+
+/** An ML-DSA key pair and its public AKP JWK (RFC 9964), as the server publishes it at jwks-pq.json. */
+async function mldsaKey(kid: string, alg: "ML-DSA-65" | "ML-DSA-87") {
+  const pair = (await crypto.subtle.generateKey({ name: alg }, true, ["sign", "verify"])) as unknown as {
+    publicKey: CryptoKey;
+    privateKey: CryptoKey;
+  };
+  const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as { pub: string };
+  return { kid, alg, privateKey: pair.privateKey, jwk: { kty: "AKP", alg, pub: jwk.pub, use: "sig", kid } };
+}
+
+async function signMLDSA(
+  key: { kid: string; alg: string; privateKey: CryptoKey },
+  body: Record<string, unknown>,
+  header: Record<string, unknown> = {},
+) {
+  const input = `${b64({ alg: key.alg, typ: "JWT", kid: key.kid, ...header })}.${b64(body)}`;
+  const signature = await crypto.subtle.sign({ name: key.alg }, key.privateKey, new TextEncoder().encode(input));
+  return `${input}.${Buffer.from(signature).toString("base64url")}`;
+}
+
+describe("TokenVerifier with ML-DSA (RFC 9964)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["ML-DSA-65", "ML-DSA-87"] as const)("verifies an %s token against the post-quantum key set", async (alg) => {
+    const ec = await signingKey("ec");
+    const pq = await mldsaKey("pq", alg);
+    const server = jwks(() => [ec.jwk, pq.jwk]);
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
+    await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toMatchObject({ sub: claims().sub });
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+    expect(server.calls).toEqual(["https://api.id.qeet.in/.well-known/jwks-pq.json"]);
+  });
+
+  it("holds each key to its own algorithm", async () => {
+    const ec = await signingKey("ec");
+    const pq65 = await mldsaKey("pq65", "ML-DSA-65");
+    const pq87 = await mldsaKey("pq87", "ML-DSA-87");
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [ec.jwk, pq65.jwk, pq87.jwk]).fetch });
+    // An ML-DSA-65 token naming the ML-DSA-87 key, or the EC key, and an ES256 token naming an ML-DSA key.
+    expect(await codeOf(verifier.verify(await signMLDSA(pq65, claims(), { kid: "pq87" })))).toBe("unsupported_algorithm");
+    expect(await codeOf(verifier.verify(await signMLDSA(pq65, claims(), { kid: "ec" })))).toBe("unsupported_algorithm");
+    expect(await codeOf(verifier.verify(await sign(ec, claims(), { kid: "pq65" })))).toBe("unsupported_algorithm");
+  });
+
+  it("refuses a forged, tampered or truncated ML-DSA signature", async () => {
+    const published = await mldsaKey("pq", "ML-DSA-65");
+    const forger = await mldsaKey("pq", "ML-DSA-65");
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [published.jwk]).fetch });
+    expect(await codeOf(verifier.verify(await signMLDSA(forger, claims())))).toBe("invalid_signature");
+    const [header, , signature] = (await signMLDSA(published, claims())).split(".");
+    expect(await codeOf(verifier.verify(`${header}.${b64(claims({ scope: "admin" }))}.${signature}`))).toBe("invalid_signature");
+    const short = Buffer.from(signature as string, "base64url")
+      .subarray(0, 64)
+      .toString("base64url");
+    expect(await codeOf(verifier.verify(`${header}.${b64(claims())}.${short}`))).toBe("invalid_signature");
+  });
+
+  it("ignores an AKP key that doesn't name its algorithm, or names one Qeet ID doesn't sign with", async () => {
+    const pq = await mldsaKey("pq", "ML-DSA-65");
+    const verifier = new TokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      fetch: jwks(() => [
+        { ...pq.jwk, alg: undefined },
+        { ...pq.jwk, kid: "pq44", alg: "ML-DSA-44" },
+      ]).fetch,
+    });
+    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unknown_key");
+    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims(), { kid: "pq44", alg: "ML-DSA-44" })))).toBe("unsupported_algorithm");
+  });
+
+  it("says so when the runtime can't verify ML-DSA, and still verifies ES256", async () => {
+    const ec = await signingKey("ec");
+    const pq = await mldsaKey("pq", "ML-DSA-65");
+    const token = await signMLDSA(pq, claims());
+    const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "importKey").mockImplementation(((...args: unknown[]) => {
+      if ((args[1] as { kty?: string }).kty === "AKP") return Promise.reject(new DOMException("Unrecognized name.", "NotSupportedError"));
+      return (importKey as (...a: unknown[]) => Promise<CryptoKey>)(...args);
+    }) as typeof crypto.subtle.importKey);
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [ec.jwk, pq.jwk]).fetch });
+    expect(await codeOf(verifier.verify(token))).toBe("unsupported_algorithm");
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+  });
+
+  it("builds from the discovery document's pq_jwks_uri", async () => {
+    const pq = await mldsaKey("pq", "ML-DSA-87");
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      const body = url.endsWith("/openid-configuration")
+        ? {
+            issuer: ISSUER,
+            jwks_uri: "https://api.id.qeet.in/.well-known/jwks.json",
+            pq_jwks_uri: "https://api.id.qeet.in/.well-known/jwks-pq.json",
+            token_endpoint: "x",
+            authorization_endpoint: "y",
+          }
+        : { keys: [pq.jwk] };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const verifier = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: fetchImpl, postQuantum: true });
+    await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toBeTruthy();
+    expect(calls[1]).toBe("https://api.id.qeet.in/.well-known/jwks-pq.json");
   });
 });
