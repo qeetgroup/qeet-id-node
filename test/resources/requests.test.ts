@@ -721,6 +721,34 @@ const rows: [string, Call, string, string, unknown?][] = [
     "POST",
     "/v1/organizations/t1/audit/anomalies/aa1/resolve",
   ],
+  [
+    "auditLogs.anomalies.suspend",
+    (c) => c.auditLogs.anomalies.suspend("t1", "aa1"),
+    "POST",
+    "/v1/organizations/t1/audit/anomalies/aa1/suspend",
+  ],
+  [
+    "auditLogs.anomalies.getPrivilegeAlertSettings",
+    (c) => c.auditLogs.anomalies.getPrivilegeAlertSettings("t1"),
+    "GET",
+    "/v1/organizations/t1/audit/privilege-alert-settings",
+  ],
+  [
+    "auditLogs.anomalies.updatePrivilegeAlertSettings",
+    (c) =>
+      c.auditLogs.anomalies.updatePrivilegeAlertSettings("t1", {
+        dormant_admins: { enabled: true, days: 45 },
+        grant_spikes: { enabled: true, min_grants: 25 },
+        recipients: { owners: true, user_ids: [], emails: ["security@example.com"] },
+      }),
+    "PUT",
+    "/v1/organizations/t1/audit/privilege-alert-settings",
+    {
+      dormant_admins: { enabled: true, days: 45 },
+      grant_spikes: { enabled: true, min_grants: 25 },
+      recipients: { owners: true, user_ids: [], emails: ["security@example.com"] },
+    },
+  ],
   ["auditLogs.anomalies.getSettings", (c) => c.auditLogs.anomalies.getSettings("t1"), "GET", "/v1/organizations/t1/audit/anomaly-settings"],
   [
     "auditLogs.anomalies.updateSettings",
