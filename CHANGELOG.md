@@ -6,6 +6,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Workload identity federation.** `oauth.workloadTokenGrant` swaps a workload's own token for a service
+  principal's (RFC 8693 token exchange, no client authentication). `WorkloadTokenProvider` caches and renews that
+  token, asking for a fresh identity token at every exchange, from `identityTokenFromFile` (Kubernetes),
+  `identityTokenFromEnv` (GitLab CI), `githubActionsIdentityToken`, `googleIdentityToken`,
+  `azureManagedIdentityToken` or any function (AWS `sts:GetWebIdentityToken`); settings may come from
+  `QEET_ID_TRUST_SOURCE_ID` with `QEET_ID_IDENTITY_TOKEN_FILE` or `QEET_ID_IDENTITY_TOKEN`.
+- `workloadIdentity`: the platform presets, `trustSources` (list, create, get, update, delete, test a token) and
+  `rules` (list, create, get, update, delete).
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth

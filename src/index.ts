@@ -58,6 +58,18 @@ export {
 export { TEST_WEBHOOK_EVENT, WEBHOOK_EVENT_TYPES, type TestPingData, type WebhookEvent, type WebhookEventType } from "./webhooks/events.js";
 
 export { TokenVerifier, type AccessTokenClaims, type TokenVerifierOptions } from "./tokens/verifier.js";
+export {
+  WORKLOAD_IDENTITY_ENV,
+  WorkloadTokenProvider,
+  azureManagedIdentityToken,
+  githubActionsIdentityToken,
+  googleIdentityToken,
+  identityTokenFromEnv,
+  identityTokenFromFile,
+  type AzureManagedIdentityOptions,
+  type IdentityTokenSource,
+  type WorkloadTokenProviderOptions,
+} from "./tokens/workload.js";
 export { createTokenVerifierFromDiscovery, discover, type DiscoverOptions, type DiscoveryDocument } from "./discovery.js";
 
 // Resource types. The resource classes are reached through a `QeetID` client.
@@ -78,6 +90,7 @@ export type * from "./resources/access/threat-detection.js";
 export type * from "./resources/federation/oauth.js";
 export type * from "./resources/federation/applications.js";
 export type * from "./resources/federation/service-principals.js";
+export type * from "./resources/federation/workload-identity.js";
 export type * from "./resources/federation/saml.js";
 export type * from "./resources/federation/ldap.js";
 export type * from "./resources/federation/scim.js";

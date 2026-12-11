@@ -200,6 +200,31 @@ const GRANT_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 const GRANT_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code";
 const GRANT_CIBA = "urn:openid:params:grant-type:ciba";
 const TOKEN_TYPE_ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token";
+const TOKEN_TYPE_JWT = "urn:ietf:params:oauth:token-type:jwt";
+
+/** A workload's own token, swapped at the token endpoint for a service principal's (workload identity federation). */
+export interface WorkloadTokenGrantParams {
+  /** The id of the organization's workload trust source that accepts the token. */
+  audience: string;
+  /** The workload's own token, such as a GitHub Actions job's OIDC token. */
+  subject_token: string;
+  /** `urn:ietf:params:oauth:token-type:jwt` (the default) or `urn:ietf:params:oauth:token-type:id_token`. */
+  subject_token_type?: string;
+  /** Narrows the token to these space-separated scopes, each one the mapped principal holds; absent asks for all of them. */
+  scope?: string;
+}
+
+/** The service principal's token a workload's token was swapped for. */
+export interface WorkloadToken {
+  access_token: string;
+  token_type: string;
+  /** The access token's lifetime in seconds: the access-token lifetime, or less when the workload's token expires sooner. */
+  expires_in: number;
+  /** When the access token expires. */
+  expires_at: string;
+  scope: string;
+  issued_token_type: string;
+}
 
 /** Consent grants people gave applications. */
 export class OAuthGrants extends ApiResource {
@@ -277,6 +302,23 @@ export class OAuth extends ApiResource {
   /** Renews tokens with a refresh token. A refused refresh ends the application's refresh tokens for that person. */
   async refreshTokenGrant(params: RefreshTokenGrantParams, options?: RequestOptions): Promise<TokenResponse> {
     return this.#token({ grant_type: "refresh_token", ...params }, options);
+  }
+
+  /**
+   * Workload identity federation: swaps a workload's own token (GitHub
+   * Actions, GitLab CI, a Kubernetes service account, AWS, Google Cloud, an
+   * Entra managed identity) for the access token of the service principal the
+   * trust source's rules map it to. No client authenticates; the workload's
+   * token is the credential. A trust source that checks `jti` takes each token
+   * once: get a fresh one for every exchange (`WorkloadTokenProvider` does).
+   * Refusals throw an `OAuthError`: `invalid_target` (unknown or disabled
+   * trust source), `invalid_request` (the token isn't accepted; the same
+   * answer whatever failed, with the reason in the organization's audit log),
+   * `invalid_scope`, or `unauthorized_client` (the principal is disabled).
+   */
+  async workloadTokenGrant(params: WorkloadTokenGrantParams, options?: RequestOptions): Promise<WorkloadToken> {
+    if (!params.audience || !params.subject_token) throw new TypeError("audience (the trust source id) and subject_token are required.");
+    return this.#token({ grant_type: GRANT_TOKEN_EXCHANGE, subject_token_type: TOKEN_TYPE_JWT, ...params }, options);
   }
 
   /** RFC 8693 token exchange: downscope a token, or get one that acts for its subject. */
