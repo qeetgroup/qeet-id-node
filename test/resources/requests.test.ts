@@ -207,6 +207,14 @@ const rows: [string, Call, string, string, unknown?][] = [
     { passkey_enabled: true },
   ],
   ["authPolicies.getUsage", (c) => c.authPolicies.getUsage("t1"), "GET", "/v1/organizations/t1/auth-policy/usage"],
+  ["authPolicies.getPhoneSignIn", (c) => c.authPolicies.getPhoneSignIn("t1"), "GET", "/v1/organizations/t1/phone-sign-in"],
+  [
+    "authPolicies.updatePhoneSignIn",
+    (c) => c.authPolicies.updatePhoneSignIn("t1", { enabled: true, sms: true, whatsapp: false, countries: ["IN"] }),
+    "PUT",
+    "/v1/organizations/t1/phone-sign-in",
+    { enabled: true, sms: true, whatsapp: false, countries: ["IN"] },
+  ],
   ["securityPolicies.get", (c) => c.securityPolicies.get("t1"), "GET", "/v1/organizations/t1/policy"],
   [
     "securityPolicies.update",
