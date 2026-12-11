@@ -43,7 +43,7 @@ src/resources/federation/   federation.yaml   oauth · applications · service-p
                                               social-providers · admin-portal-links
 src/resources/developer/    developer.yaml    api-keys · agents · verifiable-credentials · auth-hooks
                                               webhooks · secrets · token-vault
-src/resources/operations/   operations.yaml   audit-logs · analytics · billing · gdpr · email-templates
+src/resources/operations/   operations.yaml   audit-logs · analytics · billing · gdpr · email-templates · sending-domain
                                               retention · log-sinks · rate-limits
 ```
 

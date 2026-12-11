@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`sendingDomain`**: `get` reads the organization's sending domain (the DNS records to publish, what
+  the last check found for each, its status and 30-day bounce and complaint rates), and `verify` checks
+  it now (`retrySafe`). Setting and removing it need a person's step-up, so they aren't wrapped.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
