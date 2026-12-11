@@ -27,6 +27,39 @@ export interface Application {
   client_uri: string;
   /** Browser origins allowed to call the token endpoints. */
   web_origins: string[];
+  /** How it came: added by an administrator, or self-registered by an MCP client (unverified). */
+  registration: "administrator" | "dynamic" | "metadata_document";
+  /** The client ID a self-registered application presents (a `qdc_` ID or its metadata document's URL); empty for an administrator's. */
+  external_client_id: string;
+  /** False for a self-registered application. */
+  verified: boolean;
+  /** A self-registered application nobody signs in to until an administrator approves it. */
+  pending_approval: boolean;
+  approved_at: string | null;
+  approved_by: string | null;
+  /** When someone last started signing in through a self-registered application; null for an administrator's. */
+  last_used_at: string | null;
+}
+
+/** How an organization takes MCP clients that register themselves. */
+export interface SelfRegistrationPolicy {
+  enabled: boolean;
+  /** The most a self-registered application may ask for. */
+  scopes: string[];
+  /** `open`: all join approved; `approval`: untrusted ones wait for an administrator; `trusted_only`: only trusted ones join. */
+  approval_mode: "open" | "approval" | "trusted_only";
+  /** Host names whose applications are trusted, each with its subdomains. */
+  trusted_domains: string[];
+  /** Null while it is the default. */
+  updated_at: string | null;
+}
+
+/** Replaces the policy; what is left out takes its default. */
+export interface SelfRegistrationPolicyParams {
+  enabled: boolean;
+  scopes?: string[];
+  approval_mode?: "open" | "approval" | "trusted_only";
+  trusted_domains?: string[];
 }
 
 export interface ApplicationCreateParams {
@@ -179,5 +212,24 @@ export class Applications extends ApiResource {
   /** Marks the application reviewed: it leaves the shadow-AI list until its grant types change. */
   async markReviewed(organizationId: string, applicationId: string, options?: RequestOptions): Promise<void> {
     await this._send("POST", path`/v1/organizations/${organizationId}/oidc/clients/${applicationId}/review`, undefined, options);
+  }
+
+  /** Lets a self-registered application waiting for approval sign people in. 409 `oidc.client_not_pending` if it isn't waiting. */
+  async approve(organizationId: string, applicationId: string, options?: RequestOptions): Promise<Application> {
+    return this._send("POST", path`/v1/organizations/${organizationId}/oidc/clients/${applicationId}/approve`, undefined, options);
+  }
+
+  /** How the organization takes MCP clients that register themselves. */
+  async getSelfRegistrationPolicy(organizationId: string, options?: RequestOptions): Promise<SelfRegistrationPolicy> {
+    return this._get(path`/v1/organizations/${organizationId}/oidc/dynamic-registration`, undefined, options);
+  }
+
+  /** Replaces the self-registration policy. Needs a recent step-up when called with a person's token. */
+  async setSelfRegistrationPolicy(
+    organizationId: string,
+    params: SelfRegistrationPolicyParams,
+    options?: RequestOptions,
+  ): Promise<SelfRegistrationPolicy> {
+    return this._send("PUT", path`/v1/organizations/${organizationId}/oidc/dynamic-registration`, params, options);
   }
 }

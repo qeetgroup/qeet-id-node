@@ -307,6 +307,41 @@ const guard = qeetId.oauth.createTokenGuard({
 const claims = await guard.verify(bearerToken, ["files:read"]); // AuthenticationError or PermissionDeniedError
 ```
 
+## 🛰️ MCP servers
+
+An MCP server protected by Qeet ID serves RFC 9728 metadata that names Qeet ID, and answers a refused token
+with a `WWW-Authenticate` header that points to it (MCP authorization, revision 2025-11-25):
+
+```ts
+import { challengeFor, protectedResourceMetadataFromDiscovery } from "@qeet-id/node";
+
+const resource = "https://mcp.brightleaffoods.in"; // the RFC 8707 resource your organization registered
+const metadata = await protectedResourceMetadataFromDiscovery({ resource, scopesSupported: ["files:read"] });
+// GET /.well-known/oauth-protected-resource → JSON.stringify(metadata)
+
+try {
+  await guard.verify(bearerToken, ["files:read"]);
+} catch (error) {
+  const { status, header } = challengeFor(error, { resourceMetadataUrl: `${resource}/.well-known/oauth-protected-resource`, scope: "files:read" });
+  // answer `status` (401, or 403 for a missing scope) with `WWW-Authenticate: ${header}`
+}
+```
+
+`protectedResourceMetadata({ resource, authorizationServer })` and `wwwAuthenticate({ resourceMetadataUrl, scope,
+error })` build the same without a network call. MCP clients register themselves with Qeet ID (a client ID
+metadata document, or `qeetId.oauth.registerClient`, RFC 7591) and join your organization on their first sign-in,
+unverified. Your organization decides which may:
+
+```ts
+await qeetId.applications.setSelfRegistrationPolicy(organizationId, {
+  enabled: true,
+  approval_mode: "approval", // or "open" (the default), "trusted_only"
+  trusted_domains: ["claude.ai"],
+});
+const waiting = (await qeetId.applications.list(organizationId)).items.filter((app) => app.pending_approval);
+await qeetId.applications.approve(organizationId, waiting[0].id);
+```
+
 ## 🤝 OAuth
 
 Every grant goes to the one token endpoint, `POST /v1/oauth/token`, and `grant_type` picks the flow.
@@ -326,12 +361,16 @@ await qeetId.oauth.cibaGrant({ client_id, client_secret, auth_req_id });
 
 await qeetId.oauth.introspect(accessToken, { client_id, client_secret });
 await qeetId.oauth.revoke(refreshToken, { client_id, client_secret });
+
+// RFC 7591: a public client registers itself, as an MCP client does. No API key.
+const { client_id } = await qeetId.oauth.registerClient({ client_name: "Notes CLI", redirect_uris: ["http://127.0.0.1/callback"] });
 ```
 
 The token endpoints' errors are thrown as `OAuthError`, with `code` set to the RFC 6749 `error`:
 `invalid_request`, `invalid_client` (status 401), `invalid_grant`, `unauthorized_client`,
 `unsupported_grant_type`, `invalid_scope`, `invalid_target`, and while polling `authorization_pending`,
-`slow_down`, `access_denied` and `expired_token`. Grants are never retried. Client credentials travel in the
+`slow_down`, `access_denied` and `expired_token`; registration's are `invalid_redirect_uri` and
+`invalid_client_metadata`. Grants are never retried. Client credentials travel in the
 form body and are never logged. A token cache for machine-to-machine calls is in
 [examples/machine-to-machine.ts](examples/machine-to-machine.ts).
 

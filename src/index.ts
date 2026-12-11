@@ -59,6 +59,15 @@ export { TEST_WEBHOOK_EVENT, WEBHOOK_EVENT_TYPES, type TestPingData, type Webhoo
 
 export { TokenVerifier, type AccessTokenClaims, type TokenVerifierOptions } from "./tokens/verifier.js";
 export { createTokenVerifierFromDiscovery, discover, type DiscoverOptions, type DiscoveryDocument } from "./discovery.js";
+export {
+  challengeFor,
+  protectedResourceMetadata,
+  protectedResourceMetadataFromDiscovery,
+  wwwAuthenticate,
+  type ProtectedResourceMetadata,
+  type ProtectedResourceMetadataOptions,
+  type WwwAuthenticateOptions,
+} from "./mcp/protected-resource.js";
 
 // Resource types. The resource classes are reached through a `QeetID` client.
 export type * from "./resources/identity/organizations.js";
