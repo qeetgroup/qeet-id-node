@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Dormant-admin and grant-spike alerts: `auditLogs.anomalies.getPrivilegeAlertSettings` and
+  `updatePrivilegeAlertSettings` (`PrivilegeAlertSettings`), and `auditLogs.anomalies.suspend`, which suspends the
+  account an anomaly is about and resolves it (`AnomalySuspension`). `AuditAnomaly` gains `details` and `resolution`,
+  and the reasons `dormant_admin`, `admin_reactivated` and `grant_spike`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
