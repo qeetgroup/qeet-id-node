@@ -1,6 +1,7 @@
 import type { RequestOptions } from "../../core/options.js";
 import type { ListResult } from "../../core/pagination.js";
 import { ApiResource, path } from "../../core/resource.js";
+import { Delegation } from "./delegation.js";
 
 /** An application: an OAuth 2.0 / OpenID Connect client that signs people in with Qeet ID. */
 export interface Application {
@@ -127,6 +128,8 @@ export class OAuthResources extends ApiResource {
 export class Applications extends ApiResource {
   /** RFC 8707 resources. */
   readonly resources: OAuthResources = new OAuthResources(this._http);
+  /** The delegation policy, and explanations of delegated tokens. */
+  readonly delegation: Delegation = new Delegation(this._http);
 
   /** Registers an application. A confidential one's secret is in the result, once. */
   async create(organizationId: string, params: ApplicationCreateParams, options?: RequestOptions): Promise<ApplicationCreated> {
