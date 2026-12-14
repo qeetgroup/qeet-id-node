@@ -38,14 +38,19 @@ export interface TokenVerifierOptions {
   issuer: string;
   /** The audience the token's `aud` must include: the platform audience, or your service's RFC 8707 resource identifier. Any one of a list will do. */
   audience: string | readonly string[];
-  /** The JWKS document. Default: `{baseUrl}/.well-known/jwks.json`, or `{baseUrl}/.well-known/jwks-pq.json` with `postQuantum`. */
+  /** The JWKS document with the ES256 keys: discovery's `jwks_uri`. Default: `{baseUrl}/.well-known/jwks.json`. */
   jwksUrl?: string;
   /**
-   * Verify the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (RFC 9964) too: reads the
-   * key set that holds the ML-DSA keys (`pq_jwks_uri`). Needs Node.js 24.7 or later; on an older
-   * runtime ML-DSA tokens are refused with `unsupported_algorithm`. ES256 tokens verify either way.
+   * Also verify ML-DSA-65 and ML-DSA-87 tokens (RFC 9964), with the keys at `pqJwksUrl`. Needs Node.js
+   * 24.7 or later; on an older runtime ML-DSA tokens are refused with `unsupported_algorithm`. ES256
+   * tokens verify either way, and where the issuer has post-quantum tokens off.
    */
   postQuantum?: boolean;
+  /**
+   * The key set with the ML-DSA keys: discovery's `pq_jwks_uri`, read only with `postQuantum`. Default:
+   * `{baseUrl}/.well-known/jwks-pq.json`; required when `jwksUrl` is given.
+   */
+  pqJwksUrl?: string;
   /** The API's base URL, used when `jwksUrl` isn't given. Default `https://api.id.qeet.in`. */
   baseUrl?: string;
   /** Leeway for clock differences when checking `exp`, `nbf` and `iat`, in seconds. Default 30. */
@@ -54,8 +59,10 @@ export interface TokenVerifierOptions {
   fetch?: typeof fetch;
 }
 
-/** How long fetched keys are used before they are fetched again. */
-const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
+/** How long fetched keys are used when the key set's response names no `max-age`. */
+const JWKS_DEFAULT_TTL_MS = 5 * 60 * 1000;
+/** Keys are never used longer than this after they were fetched, whatever `max-age` says. */
+const JWKS_MAX_TTL_MS = 60 * 60 * 1000;
 /** An unknown `kid` refetches the keys at most this often: tokens with made-up kids can't amplify into JWKS requests. */
 const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 const JWKS_TIMEOUT_MS = 10_000;
@@ -64,6 +71,8 @@ const MAX_TOKEN_LENGTH = 16 * 1024;
 const SIGNATURE_BYTES: Readonly<Record<string, number>> = { ES256: 64, "ML-DSA-65": 3309, "ML-DSA-87": 4627 };
 /** The ML-DSA algorithms (FIPS 204, RFC 9964) a Qeet ID application may choose. */
 const ML_DSA_ALGORITHMS: ReadonlySet<string> = new Set(["ML-DSA-65", "ML-DSA-87"]);
+const CLASSICAL_ALGORITHMS: ReadonlySet<string> = new Set(["ES256"]);
+const ALL_ALGORITHMS: ReadonlySet<string> = new Set(["ES256", ...ML_DSA_ALGORITHMS]);
 const DEFAULT_CLOCK_TOLERANCE_SECONDS = 30;
 
 interface Jwk {
@@ -84,13 +93,20 @@ interface VerificationKey {
   key: CryptoKey;
 }
 
+/** A fetched key set and how long its response may be cached, in milliseconds. */
+interface KeySet {
+  keys: Jwk[];
+  ttlMs: number;
+}
+
 /**
  * Verifies Qeet ID access tokens locally, against the issuer's published
  * signing keys (JWKS), with Web Crypto: no network call per token once the
  * keys are cached. Checks the signature (ES256, or ML-DSA-65/87 for an
  * application that chose it, with `postQuantum`), `iss`, `aud`, `exp`, `nbf`
  * and `iat`. A token is accepted only in its key's own algorithm, so `none`,
- * HMAC and algorithm confusion are refused. Create one per process and reuse it.
+ * HMAC and algorithm confusion are refused. The key URLs come from the
+ * options, never from the token. Create one per process and reuse it.
  *
  * Offline verification accepts a token until it expires (minutes) even if
  * its session was revoked meanwhile. Where revocation must take effect at
@@ -100,12 +116,16 @@ export class TokenVerifier {
   readonly issuer: string;
   readonly audiences: readonly string[];
   readonly jwksUrl: string;
+  /** The ML-DSA key set, with `postQuantum`. */
+  readonly pqJwksUrl: string | undefined;
+  readonly #algorithms: ReadonlySet<string>;
   readonly #clockToleranceMs: number;
   readonly #fetch: typeof fetch;
   #keys: Map<string, VerificationKey> | undefined;
   /** Kids of published ML-DSA keys this runtime can't use, and their algorithm. */
   #unsupported = new Map<string, string>();
   #fetchedAt = 0;
+  #ttlMs = JWKS_DEFAULT_TTL_MS;
   #lastRefreshAttempt = 0;
   #refreshing: Promise<void> | undefined;
 
@@ -119,8 +139,15 @@ export class TokenVerifier {
     if (!Number.isFinite(tolerance) || tolerance < 0) throw new RangeError("clockToleranceSeconds must be 0 or more.");
     this.issuer = options.issuer;
     this.audiences = Object.freeze(audiences);
-    const keySet = options.postQuantum === true ? "jwks-pq.json" : "jwks.json";
-    this.jwksUrl = options.jwksUrl ?? `${trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL)}/.well-known/${keySet}`;
+    const baseUrl = trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.jwksUrl = options.jwksUrl ?? `${baseUrl}/.well-known/jwks.json`;
+    if (options.postQuantum === true) {
+      if (options.jwksUrl !== undefined && options.pqJwksUrl === undefined) {
+        throw new TypeError("TokenVerifier needs `pqJwksUrl` with `jwksUrl` and `postQuantum`: discovery's `pq_jwks_uri`.");
+      }
+      this.pqJwksUrl = options.pqJwksUrl ?? `${baseUrl}/.well-known/jwks-pq.json`;
+    }
+    this.#algorithms = options.postQuantum === true ? ALL_ALGORITHMS : CLASSICAL_ALGORITHMS;
     this.#clockToleranceMs = tolerance * 1000;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
@@ -134,8 +161,12 @@ export class TokenVerifier {
 
     const header = decodeJson(headerPart);
     const alg = header.alg;
-    if (typeof alg !== "string" || SIGNATURE_BYTES[alg] === undefined) {
-      throw new TokenVerificationError("unsupported_algorithm", "Only ES256, ML-DSA-65 and ML-DSA-87 tokens are accepted.");
+    if (typeof alg !== "string" || !this.#algorithms.has(alg)) {
+      const message =
+        this.pqJwksUrl !== undefined
+          ? "Only ES256, ML-DSA-65 and ML-DSA-87 tokens are accepted."
+          : "Only ES256 tokens are accepted: ML-DSA needs `postQuantum`, where the issuer publishes ML-DSA keys.";
+      throw new TokenVerificationError("unsupported_algorithm", message);
     }
     if (header.crit !== undefined)
       throw new TokenVerificationError("malformed_token", "The token has critical header parameters this verifier doesn't understand.");
@@ -171,7 +202,7 @@ export class TokenVerifier {
   }
 
   async #key(kid: string): Promise<VerificationKey> {
-    if (!this.#keys || Date.now() - this.#fetchedAt > JWKS_CACHE_TTL_MS) {
+    if (!this.#keys || Date.now() - this.#fetchedAt > this.#ttlMs) {
       await this.#refresh(true);
     }
     let key = this.#keys?.get(kid);
@@ -205,22 +236,15 @@ export class TokenVerifier {
 
   async #load(): Promise<void> {
     this.#lastRefreshAttempt = Date.now();
-    let document: { keys?: Jwk[] };
-    try {
-      const fetchImpl = this.#fetch; // called unbound, as fetch expects
-      const response = await fetchImpl(this.jwksUrl, {
-        headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      document = (await response.json()) as { keys?: Jwk[] };
-    } catch (error) {
-      throw new TokenVerificationError("jwks_unavailable", "The issuer's signing keys could not be fetched.", { cause: error });
-    }
+    const sets = await Promise.all([
+      this.#fetchKeySet(this.jwksUrl, false),
+      ...(this.pqJwksUrl === undefined ? [] : [this.#fetchKeySet(this.pqJwksUrl, true)]),
+    ]);
     const keys = new Map<string, VerificationKey>();
     const unsupported = new Map<string, string>();
-    for (const jwk of Array.isArray(document?.keys) ? document.keys : []) {
-      if (!jwk.kid || (jwk.use !== undefined && jwk.use !== "sig")) continue;
+    for (const jwk of sets.flatMap((set) => set.keys)) {
+      // The ML-DSA key set repeats the ES256 keys: the first copy is kept.
+      if (!jwk.kid || keys.has(jwk.kid) || (jwk.use !== undefined && jwk.use !== "sig")) continue;
       try {
         if (jwk.kty === "EC" && jwk.crv === "P-256" && jwk.x && jwk.y && (jwk.alg === undefined || jwk.alg === "ES256")) {
           const key = await crypto.subtle.importKey(
@@ -231,7 +255,13 @@ export class TokenVerifier {
             ["verify"],
           );
           keys.set(jwk.kid, { alg: "ES256", key });
-        } else if (jwk.kty === "AKP" && jwk.pub && jwk.alg !== undefined && ML_DSA_ALGORITHMS.has(jwk.alg)) {
+        } else if (
+          jwk.kty === "AKP" &&
+          jwk.pub &&
+          jwk.alg !== undefined &&
+          ML_DSA_ALGORITHMS.has(jwk.alg) &&
+          this.#algorithms.has(jwk.alg)
+        ) {
           // RFC 9964: an AKP key always names its algorithm, and verifies that one alone.
           unsupported.set(jwk.kid, jwk.alg);
           const akp = { kty: "AKP", alg: jwk.alg, pub: jwk.pub, ext: true };
@@ -245,8 +275,40 @@ export class TokenVerifier {
     }
     this.#keys = keys;
     this.#unsupported = unsupported;
+    this.#ttlMs = Math.min(...sets.map((set) => set.ttlMs));
     this.#fetchedAt = Date.now();
   }
+
+  /** Fetches one key set. The ML-DSA one answers 404 where the issuer has post-quantum tokens off: no keys. */
+  async #fetchKeySet(url: string, optional: boolean): Promise<KeySet> {
+    try {
+      const fetchImpl = this.#fetch; // called unbound, as fetch expects
+      const response = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
+      if (optional && response.status === 404) return { keys: [], ttlMs: JWKS_DEFAULT_TTL_MS };
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const document = (await response.json()) as { keys?: Jwk[] } | null;
+      return { keys: Array.isArray(document?.keys) ? document.keys : [], ttlMs: cacheTtl(response.headers.get("cache-control")) };
+    } catch (error) {
+      throw new TokenVerificationError("jwks_unavailable", "The issuer's signing keys could not be fetched.", { cause: error });
+    }
+  }
+}
+
+/** The response's `max-age`, held between the refresh cooldown and one hour; five minutes without one. */
+function cacheTtl(cacheControl: string | null): number {
+  if (cacheControl === null) return JWKS_DEFAULT_TTL_MS;
+  const directives = cacheControl
+    .toLowerCase()
+    .split(",")
+    .map((directive) => directive.trim());
+  const maxAge = directives
+    .find((directive) => directive.startsWith("max-age="))
+    ?.slice("max-age=".length)
+    .replace(/^"|"$/g, "");
+  let seconds: number | undefined = maxAge !== undefined && /^\d+$/.test(maxAge) ? Number(maxAge) : undefined;
+  if (directives.includes("no-store") || directives.includes("no-cache")) seconds = 0;
+  if (seconds === undefined) return JWKS_DEFAULT_TTL_MS;
+  return Math.min(JWKS_MAX_TTL_MS, Math.max(JWKS_REFRESH_COOLDOWN_MS, seconds * 1000));
 }
 
 function malformed(): TokenVerificationError {

@@ -292,24 +292,30 @@ claims.sub; claims.organization_id; claims.scope;
 
 Or configure it directly with `new TokenVerifier({ issuer, audience, jwksUrl })`. Both `issuer` and `audience`
 are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
-with 30 seconds of clock tolerance (`clockToleranceSeconds`), caches the keys for five minutes, and refetches
-them for an unknown `kid` at most every 30 seconds.
+with 30 seconds of clock tolerance (`clockToleranceSeconds`), and takes its key URLs from its options or the
+discovery document, never from the token. It caches the keys for the `max-age` the issuer sends, at most one
+hour (five minutes without one, never under 30 seconds), and refetches them for an unknown `kid` at most every
+30 seconds: a key rotated in is found, a made-up one fails without a flood of requests.
 
 ### ML-DSA (post-quantum) tokens
 
 An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256.
-Their keys are published apart, at `pq_jwks_uri` (`/.well-known/jwks-pq.json`). Pass `postQuantum: true` to
-read that key set:
+Their keys are published apart, at the discovery document's `pq_jwks_uri` (`/.well-known/jwks-pq.json`, a Qeet
+ID extension); `jwks_uri` never holds them. Pass `postQuantum: true` to read that key set too:
 
 ```ts
 const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api.brightleaffoods.in", postQuantum: true });
 ```
 
 It then verifies ES256 and ML-DSA tokens alike, each only with a key published for its own algorithm, so
-`none`, HMAC and algorithm confusion are refused. ML-DSA needs Node.js 24.7 or later, where Web Crypto has it
-(Node prints an experimental-feature warning the first time); on an older runtime an ML-DSA token is refused
-with `unsupported_algorithm` and ES256 tokens still verify. ML-DSA tokens are larger: about 4.4 KB
-(ML-DSA-65) or 6.2 KB (ML-DSA-87).
+`none`, HMAC and algorithm confusion are refused. Where the issuer has post-quantum tokens off, discovery has no
+`pq_jwks_uri` and the verifier checks ES256 alone, without errors. Configured directly, give both key sets:
+`new TokenVerifier({ issuer, audience, jwksUrl, pqJwksUrl, postQuantum: true })` (with `baseUrl` alone, both
+default to its `/.well-known/` paths, and a 404 from the ML-DSA set means post-quantum tokens are off).
+
+ML-DSA needs Node.js 24.7 or later, where Web Crypto has it (Node prints an experimental-feature warning the
+first time). On Node.js 22, an ML-DSA token is refused with `unsupported_algorithm`, saying so, and ES256
+tokens still verify. ML-DSA tokens are larger: about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 A token verified offline stays valid until it expires, even if its session was revoked. Where revocation must
 take effect at once, introspect instead:

@@ -10,9 +10,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **ML-DSA tokens (post-quantum).** `TokenVerifier` and `createTokenVerifierFromDiscovery` take
   `postQuantum: true` to verify the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
-  RFC 9964), from the key set at `pq_jwks_uri` (`/.well-known/jwks-pq.json`). Each key verifies only its
-  own algorithm. Needs Node.js 24.7 or later; elsewhere an ML-DSA token is refused with
-  `unsupported_algorithm`. `DiscoveryDocument` gains `pq_jwks_uri`.
+  RFC 9964), with the keys at the discovery document's `pq_jwks_uri` (`/.well-known/jwks-pq.json`); ES256
+  keys still come from `jwks_uri`. Without `pq_jwks_uri` (post-quantum tokens off) the verifier checks ES256
+  alone. Each key verifies only its own algorithm. Needs Node.js 24.7 or later; elsewhere an ML-DSA token is
+  refused with `unsupported_algorithm`. `TokenVerifierOptions` gains `pqJwksUrl`, `TokenVerifier` gains
+  `pqJwksUrl` and `DiscoveryDocument` gains `pq_jwks_uri`.
+
+### Changed
+
+- **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
+  five minutes, as before, when the response names none.
 
 ## [0.2.0] — 2026-11-21
 

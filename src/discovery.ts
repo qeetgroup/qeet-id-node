@@ -11,7 +11,10 @@ export interface DiscoveryDocument {
   authorization_endpoint: string;
   token_endpoint: string;
   jwks_uri: string;
-  /** Every signing key, the ML-DSA (AKP) ones included: the key set for applications signed with ML-DSA. */
+  /**
+   * Non-standard (a Qeet ID extension), present only where the issuer has post-quantum tokens on: every
+   * signing key, the ML-DSA (AKP) ones included. `jwks_uri` never holds ML-DSA keys.
+   */
   pq_jwks_uri?: string;
   userinfo_endpoint?: string;
   revocation_endpoint?: string;
@@ -74,17 +77,20 @@ export async function discover(options: DiscoverOptions = {}): Promise<Discovery
 
 /**
  * Builds a `TokenVerifier` from the discovery document: its `issuer` and
- * `jwks_uri` (`pq_jwks_uri` with `postQuantum`). One network call; reuse the verifier.
+ * `jwks_uri`, and with `postQuantum` its `pq_jwks_uri` too. Without
+ * `pq_jwks_uri` (post-quantum tokens off) the verifier checks ES256 alone.
+ * One network call; reuse the verifier.
  */
 export async function createTokenVerifierFromDiscovery(
   options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "clockToleranceSeconds" | "postQuantum">,
 ): Promise<TokenVerifier> {
   const document = await discover(options);
-  const pqKeySet = options.postQuantum === true && typeof document.pq_jwks_uri === "string" ? document.pq_jwks_uri : undefined;
+  const pqJwksUrl = typeof document.pq_jwks_uri === "string" && document.pq_jwks_uri !== "" ? document.pq_jwks_uri : undefined;
   return new TokenVerifier({
     issuer: document.issuer,
     audience: options.audience,
-    jwksUrl: pqKeySet ?? document.jwks_uri,
+    jwksUrl: document.jwks_uri,
+    ...(options.postQuantum === true && pqJwksUrl !== undefined ? { postQuantum: true, pqJwksUrl } : {}),
     ...(options.clockToleranceSeconds === undefined ? {} : { clockToleranceSeconds: options.clockToleranceSeconds }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });

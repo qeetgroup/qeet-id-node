@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery } from "../../src/index.js";
 
@@ -249,34 +250,178 @@ async function signMLDSA(
   return `${input}.${Buffer.from(signature).toString("base64url")}`;
 }
 
-describe("TokenVerifier with ML-DSA (RFC 9964)", () => {
-  afterEach(() => vi.restoreAllMocks());
+const JWKS_URL = "https://api.id.qeet.in/.well-known/jwks.json";
+const PQ_JWKS_URL = "https://api.id.qeet.in/.well-known/jwks-pq.json";
 
-  it.each(["ML-DSA-65", "ML-DSA-87"] as const)("verifies an %s token against the post-quantum key set", async (alg) => {
+/** The issuer's two key sets: `pq` null answers 404, as where post-quantum tokens are off. */
+function keySets(sets: { classical: () => unknown[]; pq?: () => unknown[] | null; cacheControl?: string; pqCacheControl?: string }) {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    const isPq = url.endsWith("/jwks-pq.json");
+    const keys = isPq ? (sets.pq?.() ?? null) : sets.classical();
+    if (keys === null) return new Response(JSON.stringify({ code: "not_found" }), { status: 404 });
+    const cacheControl = isPq ? (sets.pqCacheControl ?? sets.cacheControl) : sets.cacheControl;
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (cacheControl !== undefined) headers["cache-control"] = cacheControl;
+    return new Response(JSON.stringify({ keys }), { headers });
+  }) as typeof fetch;
+  return { fetch: fetchImpl, calls };
+}
+
+/** A discovery document and the key sets it names. */
+function issuerWithDiscovery(document: Record<string, unknown>, sets: Parameters<typeof keySets>[0]) {
+  const server = keySets(sets);
+  const fetchImpl = (async (input: string | URL | Request) => {
+    if (!String(input).endsWith("/openid-configuration")) return server.fetch(input);
+    server.calls.push(String(input));
+    return new Response(JSON.stringify(document), { headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return { fetch: fetchImpl, calls: server.calls };
+}
+
+const DISCOVERY = { issuer: ISSUER, jwks_uri: JWKS_URL, token_endpoint: "x", authorization_endpoint: "y" };
+
+/** Tokens qeet-id-server's own issuer signed (ML-DSA by Go's crypto/mldsa), and the key sets it publishes. */
+const fixture = JSON.parse(readFileSync(new URL("../fixtures/pq-tokens.json", import.meta.url), "utf8")) as {
+  issuer: string;
+  audience: string;
+  issued_at: number;
+  jwks: { keys: unknown[] };
+  jwks_pq: { keys: unknown[] };
+  tokens: Record<"ES256" | "ML-DSA-65" | "ML-DSA-87", string>;
+};
+
+/** Whether this runtime's Web Crypto has ML-DSA: Node.js 24.7 or later. */
+const mldsaRuntime = await crypto.subtle.generateKey({ name: "ML-DSA-65" }, false, ["sign", "verify"]).then(
+  () => true,
+  () => false,
+);
+
+describe("TokenVerifier with postQuantum", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.runIf(mldsaRuntime)("verifies the tokens qeet-id-server issues and the key sets it publishes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixture.issued_at * 1000);
+    const server = keySets({ classical: () => fixture.jwks.keys, pq: () => fixture.jwks_pq.keys });
+    const verifier = new TokenVerifier({ issuer: fixture.issuer, audience: fixture.audience, fetch: server.fetch, postQuantum: true });
+    for (const alg of ["ES256", "ML-DSA-65", "ML-DSA-87"] as const) {
+      await expect(verifier.verify(fixture.tokens[alg]), alg).resolves.toMatchObject({ client_id: "qci_fixture" });
+    }
+    const [header, payload, signature] = fixture.tokens["ML-DSA-87"].split(".") as [string, string, string];
+    const flipped = Buffer.from(signature, "base64url");
+    flipped[100] = (flipped[100] as number) ^ 1;
+    expect(await codeOf(verifier.verify(`${header}.${payload}.${flipped.toString("base64url")}`))).toBe("invalid_signature");
+    const classicalOnly = new TokenVerifier({
+      issuer: fixture.issuer,
+      audience: fixture.audience,
+      fetch: keySets({ classical: () => fixture.jwks.keys }).fetch,
+    });
+    await expect(classicalOnly.verify(fixture.tokens.ES256)).resolves.toBeTruthy();
+    expect(await codeOf(classicalOnly.verify(fixture.tokens["ML-DSA-65"]))).toBe("unsupported_algorithm");
+  });
+
+  it.skipIf(mldsaRuntime)("on a runtime without ML-DSA, refuses the server's ML-DSA tokens clearly and verifies ES256", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixture.issued_at * 1000);
+    const server = keySets({ classical: () => fixture.jwks.keys, pq: () => fixture.jwks_pq.keys });
+    const verifier = new TokenVerifier({ issuer: fixture.issuer, audience: fixture.audience, fetch: server.fetch, postQuantum: true });
+    await expect(verifier.verify(fixture.tokens.ES256)).resolves.toMatchObject({ client_id: "qci_fixture" });
+    for (const alg of ["ML-DSA-65", "ML-DSA-87"] as const) {
+      const error = await verifier.verify(fixture.tokens[alg]).catch((e: unknown) => e);
+      expect(error, alg).toMatchObject({ code: "unsupported_algorithm", message: expect.stringContaining("Node.js 24.7") });
+    }
+  });
+
+  it("fails when the post-quantum key set answers with an error other than 404", async () => {
+    const ec = await signingKey("ec");
+    const fetchImpl = (async (input: string | URL | Request) =>
+      String(input).endsWith("/jwks-pq.json")
+        ? new Response("", { status: 503 })
+        : new Response(JSON.stringify({ keys: [ec.jwk] }), { headers: { "content-type": "application/json" } })) as typeof fetch;
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: fetchImpl, postQuantum: true });
+    expect(await codeOf(verifier.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+  });
+
+  it("needs pqJwksUrl when jwksUrl is given", () => {
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, jwksUrl: JWKS_URL, postQuantum: true })).toThrow(TypeError);
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, baseUrl: "https://api.test.id.qeet.in/", postQuantum: true });
+    expect([verifier.jwksUrl, verifier.pqJwksUrl]).toEqual([
+      "https://api.test.id.qeet.in/.well-known/jwks.json",
+      "https://api.test.id.qeet.in/.well-known/jwks-pq.json",
+    ]);
+    expect(new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE }).pqJwksUrl).toBeUndefined();
+  });
+});
+
+describe.runIf(mldsaRuntime)("TokenVerifier with ML-DSA (RFC 9964)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it.each(["ML-DSA-65", "ML-DSA-87"] as const)("verifies an %s token with the post-quantum key set, and ES256 still", async (alg) => {
     const ec = await signingKey("ec");
     const pq = await mldsaKey("pq", alg);
-    const server = jwks(() => [ec.jwk, pq.jwk]);
+    const server = keySets({ classical: () => [ec.jwk], pq: () => [ec.jwk, pq.jwk] });
     const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
     await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toMatchObject({ sub: claims().sub });
     await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
-    expect(server.calls).toEqual(["https://api.id.qeet.in/.well-known/jwks-pq.json"]);
+    expect(server.calls).toEqual([JWKS_URL, PQ_JWKS_URL]);
   });
 
   it("holds each key to its own algorithm", async () => {
     const ec = await signingKey("ec");
     const pq65 = await mldsaKey("pq65", "ML-DSA-65");
     const pq87 = await mldsaKey("pq87", "ML-DSA-87");
-    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [ec.jwk, pq65.jwk, pq87.jwk]).fetch });
+    const verifier = new TokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      postQuantum: true,
+      fetch: keySets({ classical: () => [ec.jwk], pq: () => [ec.jwk, pq65.jwk, pq87.jwk, { ...pq65.jwk, kid: "akp-es256", alg: "ES256" }] })
+        .fetch,
+    });
     // An ML-DSA-65 token naming the ML-DSA-87 key, or the EC key, and an ES256 token naming an ML-DSA key.
     expect(await codeOf(verifier.verify(await signMLDSA(pq65, claims(), { kid: "pq87" })))).toBe("unsupported_algorithm");
     expect(await codeOf(verifier.verify(await signMLDSA(pq65, claims(), { kid: "ec" })))).toBe("unsupported_algorithm");
     expect(await codeOf(verifier.verify(await sign(ec, claims(), { kid: "pq65" })))).toBe("unsupported_algorithm");
+    // An ML-DSA-87 token claiming ML-DSA-65, against the ML-DSA-65 key.
+    expect(await codeOf(verifier.verify(await signMLDSA(pq87, claims(), { kid: "pq65", alg: "ML-DSA-65" })))).toBe("invalid_signature");
+    // An AKP key claiming ES256 is no key at all.
+    expect(await codeOf(verifier.verify(await sign(ec, claims(), { kid: "akp-es256" })))).toBe("unknown_key");
   });
 
-  it("refuses a forged, tampered or truncated ML-DSA signature", async () => {
+  it.each([
+    ["alg none", { alg: "none" }],
+    ["HS256", { alg: "HS256" }],
+    ["ML-DSA-44", { alg: "ML-DSA-44" }],
+    ["EdDSA", { alg: "EdDSA" }],
+  ])("refuses %s with postQuantum on", async (_name, header) => {
+    const pq = await mldsaKey("pq", "ML-DSA-65");
+    const verifier = new TokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      postQuantum: true,
+      fetch: keySets({ classical: () => [], pq: () => [pq.jwk] }).fetch,
+    });
+    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims(), header)))).toBe("unsupported_algorithm");
+  });
+
+  it("refuses ML-DSA tokens without postQuantum, before fetching any key", async () => {
+    const pq = await mldsaKey("pq", "ML-DSA-65");
+    const server = keySets({ classical: () => [pq.jwk] });
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch });
+    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unsupported_algorithm");
+    expect(server.calls).toEqual([]);
+  });
+
+  it("refuses a forged, tampered or truncated ML-DSA signature, and keys the token names itself", async () => {
     const published = await mldsaKey("pq", "ML-DSA-65");
     const forger = await mldsaKey("pq", "ML-DSA-65");
-    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [published.jwk]).fetch });
+    const server = keySets({ classical: () => [], pq: () => [published.jwk] });
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
     expect(await codeOf(verifier.verify(await signMLDSA(forger, claims())))).toBe("invalid_signature");
     const [header, , signature] = (await signMLDSA(published, claims())).split(".");
     expect(await codeOf(verifier.verify(`${header}.${b64(claims({ scope: "admin" }))}.${signature}`))).toBe("invalid_signature");
@@ -284,6 +429,10 @@ describe("TokenVerifier with ML-DSA (RFC 9964)", () => {
       .subarray(0, 64)
       .toString("base64url");
     expect(await codeOf(verifier.verify(`${header}.${b64(claims())}.${short}`))).toBe("invalid_signature");
+    // A key or key URL in the token's header is never used.
+    const embedded = { jwk: forger.jwk, jku: "https://evil.example/jwks.json", x5u: "https://evil.example/cert.pem" };
+    expect(await codeOf(verifier.verify(await signMLDSA(forger, claims(), embedded)))).toBe("invalid_signature");
+    expect(server.calls.some((url) => url.includes("evil.example"))).toBe(false);
   });
 
   it("ignores an AKP key that doesn't name its algorithm, or names one Qeet ID doesn't sign with", async () => {
@@ -291,13 +440,16 @@ describe("TokenVerifier with ML-DSA (RFC 9964)", () => {
     const verifier = new TokenVerifier({
       issuer: ISSUER,
       audience: AUDIENCE,
-      fetch: jwks(() => [
-        { ...pq.jwk, alg: undefined },
-        { ...pq.jwk, kid: "pq44", alg: "ML-DSA-44" },
-      ]).fetch,
+      postQuantum: true,
+      fetch: keySets({
+        classical: () => [],
+        pq: () => [
+          { ...pq.jwk, alg: undefined },
+          { ...pq.jwk, kid: "pq44", alg: "ML-DSA-44" },
+        ],
+      }).fetch,
     });
     expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unknown_key");
-    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims(), { kid: "pq44", alg: "ML-DSA-44" })))).toBe("unsupported_algorithm");
   });
 
   it("says so when the runtime can't verify ML-DSA, and still verifies ES256", async () => {
@@ -309,30 +461,148 @@ describe("TokenVerifier with ML-DSA (RFC 9964)", () => {
       if ((args[1] as { kty?: string }).kty === "AKP") return Promise.reject(new DOMException("Unrecognized name.", "NotSupportedError"));
       return (importKey as (...a: unknown[]) => Promise<CryptoKey>)(...args);
     }) as typeof crypto.subtle.importKey);
-    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [ec.jwk, pq.jwk]).fetch });
-    expect(await codeOf(verifier.verify(token))).toBe("unsupported_algorithm");
+    const verifier = new TokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      postQuantum: true,
+      fetch: keySets({ classical: () => [ec.jwk], pq: () => [ec.jwk, pq.jwk] }).fetch,
+    });
+    const error = await verifier.verify(token).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "unsupported_algorithm", message: expect.stringContaining("Node.js 24.7") });
     await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
   });
 
-  it("builds from the discovery document's pq_jwks_uri", async () => {
-    const pq = await mldsaKey("pq", "ML-DSA-87");
-    const calls: string[] = [];
-    const fetchImpl = (async (input: string | URL | Request) => {
-      const url = String(input);
-      calls.push(url);
-      const body = url.endsWith("/openid-configuration")
-        ? {
-            issuer: ISSUER,
-            jwks_uri: "https://api.id.qeet.in/.well-known/jwks.json",
-            pq_jwks_uri: "https://api.id.qeet.in/.well-known/jwks-pq.json",
-            token_endpoint: "x",
-            authorization_endpoint: "y",
-          }
-        : { keys: [pq.jwk] };
-      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-    }) as typeof fetch;
-    const verifier = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: fetchImpl, postQuantum: true });
-    await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toBeTruthy();
-    expect(calls[1]).toBe("https://api.id.qeet.in/.well-known/jwks-pq.json");
+  it("verifies ES256 alone, without errors, where the issuer has post-quantum tokens off", async () => {
+    const ec = await signingKey("ec");
+    const pq = await mldsaKey("pq", "ML-DSA-65");
+    const server = keySets({ classical: () => [ec.jwk], pq: () => null });
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+    expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unknown_key");
+  });
+
+  describe("from discovery", () => {
+    it("reads pq_jwks_uri when discovery has it", async () => {
+      const ec = await signingKey("ec");
+      const pq = await mldsaKey("pq", "ML-DSA-87");
+      const issuer = issuerWithDiscovery(
+        { ...DISCOVERY, pq_jwks_uri: PQ_JWKS_URL },
+        { classical: () => [ec.jwk], pq: () => [ec.jwk, pq.jwk] },
+      );
+      const verifier = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch, postQuantum: true });
+      expect(verifier.pqJwksUrl).toBe(PQ_JWKS_URL);
+      await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toBeTruthy();
+      await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+      expect(issuer.calls[0]).toBe("https://api.id.qeet.in/.well-known/openid-configuration");
+      expect(issuer.calls.slice(1)).toEqual([JWKS_URL, PQ_JWKS_URL]);
+    });
+
+    it("verifies ES256 alone when discovery has no pq_jwks_uri", async () => {
+      const ec = await signingKey("ec");
+      const pq = await mldsaKey("pq", "ML-DSA-65");
+      const issuer = issuerWithDiscovery(DISCOVERY, { classical: () => [ec.jwk], pq: () => null });
+      const verifier = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch, postQuantum: true });
+      expect(verifier.pqJwksUrl).toBeUndefined();
+      await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+      expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unsupported_algorithm");
+      expect(issuer.calls).not.toContain(PQ_JWKS_URL);
+    });
+
+    it("leaves pq_jwks_uri unread without postQuantum", async () => {
+      const ec = await signingKey("ec");
+      const issuer = issuerWithDiscovery({ ...DISCOVERY, pq_jwks_uri: PQ_JWKS_URL }, { classical: () => [ec.jwk], pq: () => [] });
+      const verifier = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch });
+      await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+      expect(issuer.calls).not.toContain(PQ_JWKS_URL);
+    });
+  });
+
+  describe("key rotation and the cache window", () => {
+    const MINUTE = 60_000;
+
+    async function setUp(sets: Omit<Parameters<typeof keySets>[0], "classical" | "pq">, pqKeys?: (ec: unknown, pq: unknown) => unknown[]) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.UTC(2026, 11, 14, 9, 0, 0));
+      const ec = await signingKey("ec");
+      const pq = await mldsaKey("pq", "ML-DSA-65");
+      const server = keySets({ ...sets, classical: () => [ec.jwk], pq: () => (pqKeys ? pqKeys(ec.jwk, pq.jwk) : [ec.jwk, pq.jwk]) });
+      const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
+      await verifier.verify(await signMLDSA(pq, claims()));
+      expect(server.calls).toHaveLength(2);
+      /** Verifies a fresh token `minutes` later and says how many key set fetches that cost. */
+      const fetchesAfter = async (minutes: number) => {
+        const before = server.calls.length;
+        vi.advanceTimersByTime(minutes * MINUTE);
+        await verifier.verify(await signMLDSA(pq, claims()));
+        return (server.calls.length - before) / 2;
+      };
+      return { pq, verifier, fetchesAfter };
+    }
+
+    it("keeps the keys for the max-age the issuer sends: one hour", async () => {
+      const { fetchesAfter } = await setUp({ cacheControl: "public, max-age=3600" });
+      expect(await fetchesAfter(59)).toBe(0);
+      expect(await fetchesAfter(2)).toBe(1);
+    });
+
+    it("never keeps them longer than an hour, whatever max-age says", async () => {
+      const { fetchesAfter } = await setUp({ cacheControl: "max-age=86400" });
+      expect(await fetchesAfter(59)).toBe(0);
+      expect(await fetchesAfter(2)).toBe(1);
+    });
+
+    it("keeps them five minutes without a max-age, and follows the shorter of the two sets", async () => {
+      const plain = await setUp({});
+      expect(await plain.fetchesAfter(4)).toBe(0);
+      expect(await plain.fetchesAfter(2)).toBe(1);
+      vi.useRealTimers();
+      const mixed = await setUp({ cacheControl: "max-age=3600", pqCacheControl: "max-age=600" });
+      expect(await mixed.fetchesAfter(9)).toBe(0);
+      expect(await mixed.fetchesAfter(2)).toBe(1);
+    });
+
+    it("refetches no more than every 30 seconds when told not to cache", async () => {
+      const { fetchesAfter } = await setUp({ cacheControl: "no-store, max-age=0" });
+      expect(await fetchesAfter(0.25)).toBe(0);
+      expect(await fetchesAfter(0.5)).toBe(1);
+    });
+
+    it("refreshes once for an unknown kid, rate-limited, then fails", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.UTC(2026, 11, 14, 9, 0, 0));
+      const current = await mldsaKey("pq-1", "ML-DSA-65");
+      const next = await mldsaKey("pq-2", "ML-DSA-65");
+      let pq = [current.jwk];
+      const server = keySets({ classical: () => [], pq: () => pq, cacheControl: "max-age=3600" });
+      const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: server.fetch, postQuantum: true });
+      await verifier.verify(await signMLDSA(current, claims()));
+      expect(server.calls).toHaveLength(2);
+
+      // Past the cooldown, an unknown kid costs one refresh; a second right after costs none.
+      vi.advanceTimersByTime(31_000);
+      expect(await codeOf(verifier.verify(await signMLDSA({ ...next, kid: "bogus" }, claims())))).toBe("unknown_key");
+      expect(server.calls).toHaveLength(4);
+      expect(await codeOf(verifier.verify(await signMLDSA({ ...next, kid: "bogus-2" }, claims())))).toBe("unknown_key");
+      expect(server.calls).toHaveLength(4);
+
+      // A key published for its rotation is picked up by the next allowed refresh.
+      pq = [current.jwk, next.jwk];
+      vi.advanceTimersByTime(31_000);
+      await expect(verifier.verify(await signMLDSA(next, claims()))).resolves.toBeTruthy();
+      expect(server.calls).toHaveLength(6);
+      await expect(verifier.verify(await signMLDSA(current, claims()))).resolves.toBeTruthy();
+      expect(server.calls).toHaveLength(6);
+    });
+
+    it("stops trusting a retired key once the cache window has passed", async () => {
+      let retired = false;
+      const { pq, verifier, fetchesAfter } = await setUp({ cacheControl: "max-age=3600" }, (ecJwk, pqJwk) =>
+        retired ? [ecJwk] : [ecJwk, pqJwk],
+      );
+      retired = true;
+      expect(await fetchesAfter(30)).toBe(0);
+      vi.advanceTimersByTime(31 * MINUTE);
+      expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unknown_key");
+    });
   });
 });
