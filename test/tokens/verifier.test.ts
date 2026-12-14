@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery } from "../../src/index.js";
+import { TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery, discover } from "../../src/index.js";
 
 const ISSUER = "https://api.id.qeet.in";
 const AUDIENCE = "qeet-id";
@@ -299,8 +299,19 @@ const mldsaRuntime = await crypto.subtle.generateKey({ name: "ML-DSA-65" }, fals
   () => false,
 );
 
+/** pq_jwks_uri values the verifier refuses: it must be https on jwks_uri's origin. */
+const FOREIGN_PQ_URLS = [
+  ["plain http", "http://api.id.qeet.in/.well-known/jwks-pq.json"],
+  ["another host", "https://keys.evil.example/.well-known/jwks-pq.json"],
+  ["another port", "https://api.id.qeet.in:8443/.well-known/jwks-pq.json"],
+  ["no URL at all", "jwks-pq.json"],
+];
+
 describe("TokenVerifier with postQuantum", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it.runIf(mldsaRuntime)("verifies the tokens qeet-id-server issues and the key sets it publishes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -345,14 +356,97 @@ describe("TokenVerifier with postQuantum", () => {
     expect(await codeOf(verifier.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
   });
 
-  it("needs pqJwksUrl when jwksUrl is given", () => {
-    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, jwksUrl: JWKS_URL, postQuantum: true })).toThrow(TypeError);
-    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, baseUrl: "https://api.test.id.qeet.in/", postQuantum: true });
-    expect([verifier.jwksUrl, verifier.pqJwksUrl]).toEqual([
+  it("reads the ML-DSA key set from baseUrl, or with jwksUrl only when pqJwksUrl is given", () => {
+    const fromBase = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, baseUrl: "https://api.test.id.qeet.in/", postQuantum: true });
+    expect([fromBase.jwksUrl, fromBase.pqJwksUrl]).toEqual([
       "https://api.test.id.qeet.in/.well-known/jwks.json",
       "https://api.test.id.qeet.in/.well-known/jwks-pq.json",
     ]);
-    expect(new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE }).pqJwksUrl).toBeUndefined();
+    const named = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, jwksUrl: JWKS_URL, pqJwksUrl: PQ_JWKS_URL, postQuantum: true });
+    expect(named.pqJwksUrl).toBe(PQ_JWKS_URL);
+    expect(new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, jwksUrl: JWKS_URL, postQuantum: true }).pqJwksUrl).toBeUndefined();
+    expect(new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, pqJwksUrl: PQ_JWKS_URL }).pqJwksUrl).toBeUndefined();
+  });
+
+  it.each(FOREIGN_PQ_URLS)("refuses a pqJwksUrl on %s", (_name, url) => {
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, jwksUrl: JWKS_URL, pqJwksUrl: url, postQuantum: true })).toThrow(
+      TypeError,
+    );
+  });
+
+  it("refuses a pq_jwks_uri on plain http even on jwks_uri's own origin", async () => {
+    const local = "http://localhost:8080/.well-known";
+    const sameOrigin = { jwksUrl: `${local}/jwks.json`, pqJwksUrl: `${local}/jwks-pq.json` };
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, ...sameOrigin, postQuantum: true })).toThrow(TypeError);
+    const issuer = issuerWithDiscovery(
+      { ...DISCOVERY, jwks_uri: sameOrigin.jwksUrl, pq_jwks_uri: sameOrigin.pqJwksUrl },
+      { classical: () => [], pq: () => [] },
+    );
+    const error = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch, postQuantum: true }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ code: "jwks_unavailable" });
+  });
+
+  it.each(FOREIGN_PQ_URLS)("refuses a discovery document whose pq_jwks_uri is on %s", async (_name, url) => {
+    const issuer = issuerWithDiscovery({ ...DISCOVERY, pq_jwks_uri: url }, { classical: () => [], pq: () => [] });
+    const error = await createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch, postQuantum: true }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(TokenVerificationError);
+    expect(error).toMatchObject({ code: "jwks_unavailable" });
+    expect(issuer.calls).toHaveLength(1);
+    // Without postQuantum the member isn't read at all.
+    await expect(createTokenVerifierFromDiscovery({ audience: AUDIENCE, fetch: issuer.fetch })).resolves.toBeInstanceOf(TokenVerifier);
+  });
+
+  it("works with discovery first and postQuantum after, where post-quantum tokens are off", async () => {
+    const ec = await signingKey("ec");
+    const issuer = issuerWithDiscovery(DISCOVERY, { classical: () => [ec.jwk], pq: () => null });
+    const document = await discover({ fetch: issuer.fetch });
+    const verifier = new TokenVerifier({
+      issuer: document.issuer,
+      audience: AUDIENCE,
+      jwksUrl: document.jwks_uri,
+      pqJwksUrl: document.pq_jwks_uri,
+      postQuantum: true,
+      fetch: issuer.fetch,
+    });
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+    expect(issuer.calls).not.toContain(PQ_JWKS_URL);
+  });
+
+  it("loads no ML-DSA key without postQuantum, even one published beside the ES256 keys", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixture.issued_at * 1000);
+    const importKey = vi.spyOn(crypto.subtle, "importKey");
+    const verifier = new TokenVerifier({
+      issuer: fixture.issuer,
+      audience: fixture.audience,
+      fetch: keySets({ classical: () => fixture.jwks_pq.keys }).fetch,
+    });
+    await expect(verifier.verify(fixture.tokens.ES256)).resolves.toBeTruthy();
+    expect(importKey.mock.calls.map((call) => (call[1] as { kty?: string }).kty)).toEqual(["EC"]);
+  });
+
+  it("keeps the keys through an outage, but not past an hour after they were fetched", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 14, 9, 0, 0));
+    const ec = await signingKey("ec");
+    let down = false;
+    const fetchImpl = (async () =>
+      down
+        ? new Response("", { status: 503 })
+        : new Response(JSON.stringify({ keys: [ec.jwk] }), { headers: { "content-type": "application/json" } })) as typeof fetch;
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: fetchImpl, postQuantum: true });
+    await verifier.verify(await sign(ec, claims()));
+    down = true;
+    vi.advanceTimersByTime(30 * 60_000);
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+    vi.advanceTimersByTime(31 * 60_000);
+    expect(await codeOf(verifier.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+    down = false;
+    await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
   });
 });
 
@@ -506,6 +600,26 @@ describe.runIf(mldsaRuntime)("TokenVerifier with ML-DSA (RFC 9964)", () => {
       await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
       expect(await codeOf(verifier.verify(await signMLDSA(pq, claims())))).toBe("unsupported_algorithm");
       expect(issuer.calls).not.toContain(PQ_JWKS_URL);
+    });
+
+    it("works with discovery first and postQuantum after", async () => {
+      const ec = await signingKey("ec");
+      const pq = await mldsaKey("pq", "ML-DSA-65");
+      const issuer = issuerWithDiscovery(
+        { ...DISCOVERY, pq_jwks_uri: PQ_JWKS_URL },
+        { classical: () => [ec.jwk], pq: () => [ec.jwk, pq.jwk] },
+      );
+      const document = await discover({ fetch: issuer.fetch });
+      const verifier = new TokenVerifier({
+        issuer: document.issuer,
+        audience: AUDIENCE,
+        jwksUrl: document.jwks_uri,
+        pqJwksUrl: document.pq_jwks_uri,
+        postQuantum: true,
+        fetch: issuer.fetch,
+      });
+      await expect(verifier.verify(await signMLDSA(pq, claims()))).resolves.toBeTruthy();
+      await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
     });
 
     it("leaves pq_jwks_uri unread without postQuantum", async () => {

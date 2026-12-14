@@ -47,10 +47,11 @@ export interface TokenVerifierOptions {
    */
   postQuantum?: boolean;
   /**
-   * The key set with the ML-DSA keys: discovery's `pq_jwks_uri`, read only with `postQuantum`. Default:
-   * `{baseUrl}/.well-known/jwks-pq.json`; required when `jwksUrl` is given.
+   * The key set with the ML-DSA keys: discovery's `pq_jwks_uri`, read only with `postQuantum`. An https
+   * URL on `jwksUrl`'s origin. Default: `{baseUrl}/.well-known/jwks-pq.json`, but none when `jwksUrl` is
+   * given: then only ES256 is accepted.
    */
-  pqJwksUrl?: string;
+  pqJwksUrl?: string | undefined;
   /** The API's base URL, used when `jwksUrl` isn't given. Default `https://api.id.qeet.in`. */
   baseUrl?: string;
   /** Leeway for clock differences when checking `exp`, `nbf` and `iat`, in seconds. Default 30. */
@@ -142,12 +143,13 @@ export class TokenVerifier {
     const baseUrl = trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL);
     this.jwksUrl = options.jwksUrl ?? `${baseUrl}/.well-known/jwks.json`;
     if (options.postQuantum === true) {
-      if (options.jwksUrl !== undefined && options.pqJwksUrl === undefined) {
-        throw new TypeError("TokenVerifier needs `pqJwksUrl` with `jwksUrl` and `postQuantum`: discovery's `pq_jwks_uri`.");
+      const pqJwksUrl = options.pqJwksUrl ?? (options.jwksUrl === undefined ? `${baseUrl}/.well-known/jwks-pq.json` : undefined);
+      if (pqJwksUrl !== undefined && !isPqJwksUrlAllowed(pqJwksUrl, this.jwksUrl)) {
+        throw new TypeError("pqJwksUrl must be an https URL on jwksUrl's origin.");
       }
-      this.pqJwksUrl = options.pqJwksUrl ?? `${baseUrl}/.well-known/jwks-pq.json`;
+      this.pqJwksUrl = pqJwksUrl;
     }
-    this.#algorithms = options.postQuantum === true ? ALL_ALGORITHMS : CLASSICAL_ALGORITHMS;
+    this.#algorithms = this.pqJwksUrl === undefined ? CLASSICAL_ALGORITHMS : ALL_ALGORITHMS;
     this.#clockToleranceMs = tolerance * 1000;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
@@ -221,11 +223,11 @@ export class TokenVerifier {
     return key;
   }
 
-  /** Fetches the keys; concurrent callers share one fetch. With stale keys in hand, a failed fetch keeps them. */
+  /** Fetches the keys; concurrent callers share one fetch. A failed fetch keeps stale keys until an hour after they were fetched. */
   #refresh(expired: boolean): Promise<void> {
     this.#refreshing ??= this.#load()
       .catch((error: unknown) => {
-        if (!this.#keys || !expired) throw error;
+        if (!this.#keys || !expired || Date.now() - this.#fetchedAt >= JWKS_MAX_TTL_MS) throw error;
         // Keep verifying with the keys we have until the issuer answers again.
       })
       .finally(() => {
@@ -291,6 +293,16 @@ export class TokenVerifier {
     } catch (error) {
       throw new TokenVerificationError("jwks_unavailable", "The issuer's signing keys could not be fetched.", { cause: error });
     }
+  }
+}
+
+/** Whether `pqJwksUrl` is an https URL on `jwksUrl`'s origin, as the issuer publishes both. */
+export function isPqJwksUrlAllowed(pqJwksUrl: string, jwksUrl: string): boolean {
+  try {
+    const pq = new URL(pqJwksUrl);
+    return pq.protocol === "https:" && pq.origin === new URL(jwksUrl).origin;
+  } catch {
+    return false;
   }
 }
 

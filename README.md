@@ -295,7 +295,9 @@ are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `au
 with 30 seconds of clock tolerance (`clockToleranceSeconds`), and takes its key URLs from its options or the
 discovery document, never from the token. It caches the keys for the `max-age` the issuer sends, at most one
 hour (five minutes without one, never under 30 seconds), and refetches them for an unknown `kid` at most every
-30 seconds: a key rotated in is found, a made-up one fails without a flood of requests.
+30 seconds: a key rotated in is found, a made-up one fails without a flood of requests. If the issuer can't be
+reached, the keys in hand keep working until an hour after they were fetched; then tokens fail with
+`jwks_unavailable` until it answers again.
 
 ### ML-DSA (post-quantum) tokens
 
@@ -309,9 +311,11 @@ const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api
 
 It then verifies ES256 and ML-DSA tokens alike, each only with a key published for its own algorithm, so
 `none`, HMAC and algorithm confusion are refused. Where the issuer has post-quantum tokens off, discovery has no
-`pq_jwks_uri` and the verifier checks ES256 alone, without errors. Configured directly, give both key sets:
-`new TokenVerifier({ issuer, audience, jwksUrl, pqJwksUrl, postQuantum: true })` (with `baseUrl` alone, both
-default to its `/.well-known/` paths, and a 404 from the ML-DSA set means post-quantum tokens are off).
+`pq_jwks_uri` and the verifier checks ES256 alone, without errors. `pq_jwks_uri` must be an https URL on
+`jwks_uri`'s origin, or the verifier isn't built. Configured directly, give both key sets:
+`new TokenVerifier({ issuer, audience, jwksUrl, pqJwksUrl, postQuantum: true })`, for example from a document
+`discover()` returned. With `jwksUrl` but no `pqJwksUrl`, only ES256 is accepted; with `baseUrl` alone, both
+default to its `/.well-known/` paths, and a 404 from the ML-DSA set means post-quantum tokens are off.
 
 ML-DSA needs Node.js 24.7 or later, where Web Crypto has it (Node prints an experimental-feature warning the
 first time). On Node.js 22, an ML-DSA token is refused with `unsupported_algorithm`, saying so, and ES256

@@ -1,6 +1,6 @@
-import { ApiError, NetworkError, TimeoutError } from "./core/errors.js";
+import { ApiError, NetworkError, TimeoutError, TokenVerificationError } from "./core/errors.js";
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from "./core/config.js";
-import { TokenVerifier, type TokenVerifierOptions } from "./tokens/verifier.js";
+import { TokenVerifier, isPqJwksUrlAllowed, type TokenVerifierOptions } from "./tokens/verifier.js";
 
 /**
  * The authorization server's metadata (OpenID Connect Discovery 1.0, RFC
@@ -77,20 +77,26 @@ export async function discover(options: DiscoverOptions = {}): Promise<Discovery
 
 /**
  * Builds a `TokenVerifier` from the discovery document: its `issuer` and
- * `jwks_uri`, and with `postQuantum` its `pq_jwks_uri` too. Without
- * `pq_jwks_uri` (post-quantum tokens off) the verifier checks ES256 alone.
- * One network call; reuse the verifier.
+ * `jwks_uri`, and with `postQuantum` its `pq_jwks_uri` too, which must be
+ * https on `jwks_uri`'s origin. Without `pq_jwks_uri` (post-quantum tokens
+ * off) the verifier checks ES256 alone. One network call; reuse the verifier.
  */
 export async function createTokenVerifierFromDiscovery(
   options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "clockToleranceSeconds" | "postQuantum">,
 ): Promise<TokenVerifier> {
   const document = await discover(options);
-  const pqJwksUrl = typeof document.pq_jwks_uri === "string" && document.pq_jwks_uri !== "" ? document.pq_jwks_uri : undefined;
+  const pqJwksUrl =
+    options.postQuantum === true && typeof document.pq_jwks_uri === "string" && document.pq_jwks_uri !== ""
+      ? document.pq_jwks_uri
+      : undefined;
+  if (pqJwksUrl !== undefined && !isPqJwksUrlAllowed(pqJwksUrl, document.jwks_uri)) {
+    throw new TokenVerificationError("jwks_unavailable", "The discovery document's pq_jwks_uri isn't an https URL on jwks_uri's origin.");
+  }
   return new TokenVerifier({
     issuer: document.issuer,
     audience: options.audience,
     jwksUrl: document.jwks_uri,
-    ...(options.postQuantum === true && pqJwksUrl !== undefined ? { postQuantum: true, pqJwksUrl } : {}),
+    ...(pqJwksUrl === undefined ? {} : { postQuantum: true, pqJwksUrl }),
     ...(options.clockToleranceSeconds === undefined ? {} : { clockToleranceSeconds: options.clockToleranceSeconds }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
