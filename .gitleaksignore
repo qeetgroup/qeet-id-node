@@ -5,3 +5,8 @@
 2d02766935ba75b69507c8559681632638acbdd0:test/unit/resources/administration.test.ts:generic-api-key:472
 e8d2ba59cff320253dc0b5d6783d140c585481d9:test/unit/resources/administration.test.ts:generic-api-key:305
 e8d2ba59cff320253dc0b5d6783d140c585481d9:test/unit/resources/administration.test.ts:generic-api-key:458
+
+# Expired access tokens the server issued with throwaway keys, for the ML-DSA verification tests.
+3cf2d8f8e38d9836c0f95c1fa476505493c462f0:test/fixtures/pq-tokens.json:jwt:47
+3cf2d8f8e38d9836c0f95c1fa476505493c462f0:test/fixtures/pq-tokens.json:jwt:48
+3cf2d8f8e38d9836c0f95c1fa476505493c462f0:test/fixtures/pq-tokens.json:jwt:49
