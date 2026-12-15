@@ -135,6 +135,35 @@ describe("shapes the SDK adapts", () => {
     await expect(client.ipRules.list("t1")).resolves.toEqual({ enabled: false, data: [], truncated: true });
   });
 
+  it("emailTemplates.list returns the templates and what the server supports for them", async () => {
+    const template = {
+      key: "invite",
+      name: "Invitation",
+      description: "Invites someone to join.",
+      kind: "link",
+      content: { subject: "Join {{organization_name}}", heading: "You're invited", message: "Hi", button_text: "Join" },
+      translations: {},
+      default_locale: "en",
+      variables: ["organization_name", "inviter_name", "email", "ttl"],
+      custom: false,
+      delivery_scope: "organization",
+    };
+    const { client } = mockClient([
+      { body: { items: [template], capabilities: { localization: true, test_email: false } } },
+      { body: { items: [] } },
+    ]);
+    await expect(client.emailTemplates.list("t1")).resolves.toEqual({
+      data: [template],
+      truncated: false,
+      capabilities: { localization: true, test_email: false },
+    });
+    await expect(client.emailTemplates.list("t1")).resolves.toEqual({
+      data: [],
+      truncated: false,
+      capabilities: { localization: false, test_email: false },
+    });
+  });
+
   it("users.list sends mfa as on or off, and repeats id and email", async () => {
     const { client, requests } = mockClient([{ body: { items: [] } }, { body: { items: [] } }, { body: { items: [] } }]);
     await client.users.list({

@@ -16,7 +16,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tokens are refused and no ML-DSA key is loaded. Each key verifies only its own algorithm. Needs Node.js
   24.7 or later; elsewhere an ML-DSA token is refused with `unsupported_algorithm`. `TokenVerifierOptions`
   gains `pqJwksUrl`, `TokenVerifier` gains `pqJwksUrl` and `DiscoveryDocument` gains `pq_jwks_uri`.
-
 - **`encryptionKeys.get(organizationId)`**: what protects the organization's stored secrets: the data key's
   strength and custody, its rotation, and how long a deleted organization's data stays in backups. 404 while the
   server has key management off.
@@ -25,6 +24,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking: `emailTemplates.update`, `preview` and `sendTest` take the template as the API now does**
+  (since 10 Dec 2026): its words in `content` (`subject`, `preheader`, `heading`, `message`, `button_text`
+  for a link template), with `translations` and `default_locale` beside it. The API refuses the old
+  `subject`, `body` and `options` with 400. To update, change `update(organizationId, key, { subject, body })`
+  to `update(organizationId, key, { content: { subject, heading, message, button_text } })`, and the same
+  for `draft` in `preview` and `sendTest`.
+- **The types follow:** `EmailLocalizedContent` holds those words; `EmailTemplateContent` is
+  `{ content, translations?, default_locale? }`; `EmailTemplateOptions` is removed, as the API dropped
+  `show_logo`, `alignment` and `body_html`. `EmailTemplate` gains `kind` (`code` or `link`) and always has
+  `description`, `translations`, `default_locale`, `variables` and `delivery_scope`.
+- **`emailTemplates.list` also returns `capabilities`** (`localization`, `test_email`: whether `sendTest`
+  can send), and `EmailTemplatePreview` gains `preheader`.
 - **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
   five minutes, as before, when the response names none. When the issuer can't be reached, the keys in hand
   now stop working an hour after they were fetched, where before they were used until it answered again.
