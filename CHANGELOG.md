@@ -20,8 +20,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`encryptionKeys.get(organizationId)`**: what protects the organization's stored secrets: the data key's
   strength and custody, its rotation, and how long a deleted organization's data stays in backups. 404 while the
   server has key management off.
-- **`SigningKey` gains `activates_at` and `retired_reason`**: when an ML-DSA candidate starts signing, and
-  `compromised` for a key withdrawn at once.
+- **`SigningKey` gains `activates_at` and `retired_reason`**: when a server-made candidate starts signing
+  (ML-DSA, or ES256 with key management on), and `compromised` for a key withdrawn at once.
 
 ### Changed
 

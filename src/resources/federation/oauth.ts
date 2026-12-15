@@ -195,7 +195,7 @@ export interface SigningKey {
   retire_at?: string | null;
   created_at?: string | null;
   activated_at?: string | null;
-  /** When an ML-DSA candidate is due to start signing, 7 days after it is published. */
+  /** When a server-made candidate starts signing, 7 days after it is published: ML-DSA, or ES256 with key management on. */
   activates_at?: string | null;
   /** `compromised`: withdrawn at once, in no key set any more, and listed for 30 days. */
   retired_reason?: "compromised" | null;
