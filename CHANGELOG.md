@@ -17,6 +17,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   24.7 or later; elsewhere an ML-DSA token is refused with `unsupported_algorithm`. `TokenVerifierOptions`
   gains `pqJwksUrl`, `TokenVerifier` gains `pqJwksUrl` and `DiscoveryDocument` gains `pq_jwks_uri`.
 
+- **`encryptionKeys.get(organizationId)`**: what protects the organization's stored secrets: the data key's
+  strength and custody, its rotation, and how long a deleted organization's data stays in backups. 404 while the
+  server has key management off.
+- **`SigningKey` gains `activates_at` and `retired_reason`**: when an ML-DSA candidate starts signing, and
+  `compromised` for a key withdrawn at once.
+
 ### Changed
 
 - **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;

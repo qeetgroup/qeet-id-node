@@ -173,6 +173,46 @@ describe("TokenVerifier", () => {
     expect(server.calls).toHaveLength(1);
   });
 
+  it("follows a rotation: the next key published ahead, the old one kept until its tokens expire, a withdrawn one dropped", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 15, 9, 0, 0));
+    try {
+      const current = await signingKey("es-1");
+      const next = await signingKey("es-2");
+      const after = await signingKey("es-3");
+      let published = [current.jwk, next.jwk];
+      let calls = 0;
+      const fetchImpl = (async () => {
+        calls++;
+        return new Response(JSON.stringify({ keys: published }), { headers: { "cache-control": "public, max-age=3600" } });
+      }) as typeof fetch;
+      const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: fetchImpl });
+      await verifier.verify(await sign(current, claims()));
+
+      // The next key, published before it signs, verifies its first tokens without a fetch.
+      vi.advanceTimersByTime(10 * 60_000);
+      await expect(verifier.verify(await sign(next, claims()))).resolves.toBeTruthy();
+      await expect(verifier.verify(await sign(current, claims()))).resolves.toBeTruthy();
+      expect(calls).toBe(1);
+
+      // A key the cached set doesn't have yet: one refresh finds it.
+      published = [current.jwk, next.jwk, after.jwk];
+      vi.advanceTimersByTime(31_000);
+      await expect(verifier.verify(await sign(after, claims()))).resolves.toBeTruthy();
+      expect(calls).toBe(2);
+
+      // Withdrawn at once: refused from the next fetch, an hour at most.
+      published = [next.jwk, after.jwk];
+      vi.advanceTimersByTime(30 * 60_000);
+      await expect(verifier.verify(await sign(current, claims()))).resolves.toBeTruthy();
+      vi.advanceTimersByTime(31 * 60_000);
+      expect(await codeOf(verifier.verify(await sign(current, claims())))).toBe("unknown_key");
+      expect(calls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("throws jwks_unavailable when the keys can't be fetched", async () => {
     const key = await signingKey("k1");
     const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: jwks(() => [], 503).fetch });

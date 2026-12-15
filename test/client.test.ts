@@ -89,6 +89,7 @@ describe("the package", () => {
       "retention",
       "logSinks",
       "rateLimits",
+      "encryptionKeys",
     ] as const) {
       expect(typeof client[name], name).toBe("object");
     }

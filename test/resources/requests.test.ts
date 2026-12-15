@@ -852,6 +852,7 @@ const rows: [string, Call, string, string, unknown?][] = [
     { api_key: { rate: 50, capacity: 100 } },
   ],
   ["rateLimits.reset", (c) => c.rateLimits.reset("t1"), "DELETE", "/v1/organizations/t1/rate-limits"],
+  ["encryptionKeys.get", (c) => c.encryptionKeys.get("t1"), "GET", "/v1/organizations/t1/encryption-keys"],
 ];
 
 describe("every method's request", () => {

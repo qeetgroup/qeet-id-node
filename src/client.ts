@@ -37,6 +37,7 @@ import { EmailTemplates } from "./resources/operations/email-templates.js";
 import { Gdpr } from "./resources/operations/gdpr.js";
 import { LogSinks } from "./resources/operations/log-sinks.js";
 import { RateLimits } from "./resources/operations/rate-limits.js";
+import { EncryptionKeys } from "./resources/operations/encryption-keys.js";
 import { Retention } from "./resources/operations/retention.js";
 
 /** Configures a `QeetID` client. */
@@ -126,6 +127,7 @@ export class QeetID {
   readonly retention: Retention;
   readonly logSinks: LogSinks;
   readonly rateLimits: RateLimits;
+  readonly encryptionKeys: EncryptionKeys;
 
   constructor(options: QeetIDOptions = {}) {
     if (options.apiKey !== undefined && (typeof options.apiKey !== "string" || options.apiKey.trim() === "")) {
@@ -187,5 +189,6 @@ export class QeetID {
     this.retention = new Retention(http);
     this.logSinks = new LogSinks(http);
     this.rateLimits = new RateLimits(http);
+    this.encryptionKeys = new EncryptionKeys(http);
   }
 }
