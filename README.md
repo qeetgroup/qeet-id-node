@@ -122,6 +122,9 @@ const page = await qeetId.auditLogs.list(organizationId, { action: "user.deleted
 await qeetId.webhooks.update(organizationId, webhookId, { events: ["user.created", "user.deleted"] });
 const { secret } = await qeetId.webhooks.rotateSecret(organizationId, webhookId);
 const { data: secrets, truncated } = await qeetId.secrets.list(organizationId);
+await qeetId.emailTemplates.update(organizationId, "invite", {
+  content: { subject: "Join {{organization_name}}", heading: "You're invited", message: "{{inviter_name}} invited you.", button_text: "Join" },
+});
 ```
 
 The SDK covers the calls an API key may make. A person's own account (their sessions, factors, passkeys,

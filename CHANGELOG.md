@@ -6,6 +6,21 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `emailTemplates.update`, `preview` and `sendTest` take the template as the API now does**
+  (since 10 Dec 2026): its words in `content` (`subject`, `preheader`, `heading`, `message`, `button_text`
+  for a link template), with `translations` and `default_locale` beside it. The API refuses the old
+  `subject`, `body` and `options` with 400. To update, change `update(organizationId, key, { subject, body })`
+  to `update(organizationId, key, { content: { subject, heading, message, button_text } })`, and the same
+  for `draft` in `preview` and `sendTest`.
+- **The types follow:** `EmailLocalizedContent` holds those words; `EmailTemplateContent` is
+  `{ content, translations?, default_locale? }`; `EmailTemplateOptions` is removed, as the API dropped
+  `show_logo`, `alignment` and `body_html`. `EmailTemplate` gains `kind` (`code` or `link`) and always has
+  `description`, `translations`, `default_locale`, `variables` and `delivery_scope`.
+- **`emailTemplates.list` also returns `capabilities`** (`localization`, `test_email`: whether `sendTest`
+  can send), and `EmailTemplatePreview` gains `preheader`.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
