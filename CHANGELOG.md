@@ -6,6 +6,43 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **ML-DSA tokens (post-quantum).** `TokenVerifier` and `createTokenVerifierFromDiscovery` take
+  `postQuantum: true` to verify the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
+  RFC 9964), with the keys at the discovery document's `pq_jwks_uri` (`/.well-known/jwks-pq.json`); ES256
+  keys still come from `jwks_uri`. Without `pq_jwks_uri` (post-quantum tokens off) the verifier checks ES256
+  alone; a `pq_jwks_uri` that isn't https on `jwks_uri`'s origin is refused. Without `postQuantum`, ML-DSA
+  tokens are refused and no ML-DSA key is loaded. Each key verifies only its own algorithm. Needs Node.js
+  24.7 or later; elsewhere an ML-DSA token is refused with `unsupported_algorithm`. `TokenVerifierOptions`
+  gains `pqJwksUrl`, `TokenVerifier` gains `pqJwksUrl` and `DiscoveryDocument` gains `pq_jwks_uri`.
+- **`encryptionKeys.get(organizationId)`**: what protects the organization's stored secrets: the data key's
+  strength and custody, its rotation, and how long a deleted organization's data stays in backups. 404 while the
+  server has key management off.
+- **`SigningKey` gains `activates_at` and `retired_reason`**: when a server-made candidate starts signing
+  (ML-DSA, or ES256 with key management on), and `compromised` for a key withdrawn at once.
+
+### Changed
+
+- **Breaking: `emailTemplates.update`, `preview` and `sendTest` take the template as the API now does**
+  (since 10 Dec 2026): its words in `content` (`subject`, `preheader`, `heading`, `message`, `button_text`
+  for a link template), with `translations` and `default_locale` beside it. The API refuses the old
+  `subject`, `body` and `options` with 400. To update, change `update(organizationId, key, { subject, body })`
+  to `update(organizationId, key, { content: { subject, heading, message, button_text } })`, and the same
+  for `draft` in `preview` and `sendTest`.
+- **The types follow:** `EmailLocalizedContent` holds those words; `EmailTemplateContent` is
+  `{ content, translations?, default_locale? }`; `EmailTemplateOptions` is removed, as the API dropped
+  `show_logo`, `alignment` and `body_html`. `EmailTemplate` gains `kind` (`code` or `link`) and always has
+  `description`, `translations`, `default_locale`, `variables` and `delivery_scope`.
+- **`emailTemplates.list` also returns `capabilities`** (`localization`, `test_email`: whether `sendTest`
+  can send), and `EmailTemplatePreview` gains `preheader`.
+- **Discovery and the token verifier's key sets follow redirects by hand:** never to plain http, and for the
+  ML-DSA key set never off its origin. A `fetch` you pass gets `redirect: "manual"`; one that follows
+  redirects anyway is held to the same rules by its `response.url`.
+- **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
+  five minutes, as before, when the response names none. When the issuer can't be reached, the keys in hand
+  now stop working an hour after they were fetched, where before they were used until it answered again.
+
 ## [0.2.0] — 2026-11-21
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth

@@ -82,9 +82,14 @@ Paged lists (`items`, `next_cursor`) return `PagePromise` → `CursorPage`; whol
 ## Cryptography
 
 `src/webhooks/verify.ts` — HMAC-SHA256 over `timestamp + "." + body`, every signature value against
-every secret, `timingSafeEqual`, 300 s tolerance. `src/tokens/verifier.ts` — ES256 via Web Crypto;
-issuer and audience required; JWKS cache 5 min, unknown-kid refresh cooldown 30 s, stale keys kept if
-a refresh fails; 30 s clock tolerance.
+every secret, `timingSafeEqual`, 300 s tolerance. `src/tokens/verifier.ts` — ES256, and ML-DSA-65/87
+(RFC 9964 AKP keys, Node 24.7+) via Web Crypto, each key held to its own `alg`; `postQuantum` also reads
+`pqJwksUrl` (`pq_jwks_uri`, `jwks-pq.json`, https on `jwksUrl`'s origin; a 404 there means no ML-DSA keys);
+discovery and key sets follow redirects by hand (`fetchFollowingSafeRedirects`: never to plain http, the
+ML-DSA set never off its origin);
+issuer and audience required; JWKS cache = the response's `max-age` within 30 s–1 h (5 min without one),
+unknown-kid refresh cooldown 30 s, stale keys kept if a refresh fails, up to 1 h after their fetch; 30 s clock
+tolerance.
 
 ## Testing
 

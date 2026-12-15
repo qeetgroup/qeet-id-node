@@ -26,7 +26,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter and `Retry-After`, only for requests that can't act twice. Idempotency keys sent automatically on the nine creates the API makes idempotent |
 | 📄 **Pagination** | `for await` walks every item across pages; whole lists come as `{ data, truncated }` |
 | 🪝 **Webhooks** | Timestamped HMAC-SHA256 verification, constant-time, two secrets during a rotation, a five-minute replay window, typed events |
-| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience |
+| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience; ML-DSA-65/87 (post-quantum) with `postQuantum` |
 | 🤝 **OAuth** | Client credentials (with `expires_in`), authorization code, refresh, token exchange, device and CIBA grants, introspection, revocation, a token guard |
 | 🪶 **Lean** | No runtime dependencies (`fetch`, Web Crypto and `node:crypto` only), ES module and CommonJS builds, one file per module for tree shaking |
 
@@ -115,13 +115,16 @@ field names (`display_name`, `created_at`).
 | 🛡️ **Access** | `roles` · `permissions` · `relationships` (ReBAC tuples) · `decisions` (OpenID AuthZEN) · `authPolicies` · `securityPolicies` · `ipRules` · `threatDetection` (bots, risk, anomalies) |
 | 🌐 **Federation** | `oauth` · `applications` (OAuth/OpenID clients and RFC 8707 resources) · `servicePrincipals` · `samlConnections` · `samlServiceProviders` · `ldapConnections` · `scim` · `socialProviders` · `adminPortalLinks` |
 | 🛠️ **Developer** | `apiKeys` · `agents` · `verifiableCredentials` · `authHooks` · `webhooks` · `secrets` · `tokenVault` |
-| 📊 **Operations** | `auditLogs` · `analytics` · `billing` · `gdpr` · `emailTemplates` · `retention` · `logSinks` · `rateLimits` |
+| 📊 **Operations** | `auditLogs` · `analytics` · `billing` · `gdpr` · `emailTemplates` · `retention` · `logSinks` · `rateLimits` · `encryptionKeys` |
 
 ```ts
 const page = await qeetId.auditLogs.list(organizationId, { action: "user.deleted", from: "2026-11-01T00:00:00Z" });
 await qeetId.webhooks.update(organizationId, webhookId, { events: ["user.created", "user.deleted"] });
 const { secret } = await qeetId.webhooks.rotateSecret(organizationId, webhookId);
 const { data: secrets, truncated } = await qeetId.secrets.list(organizationId);
+await qeetId.emailTemplates.update(organizationId, "invite", {
+  content: { subject: "Join {{organization_name}}", heading: "You're invited", message: "{{inviter_name}} invited you.", button_text: "Join" },
+});
 ```
 
 The SDK covers the calls an API key may make. A person's own account (their sessions, factors, passkeys,
@@ -291,9 +294,36 @@ claims.sub; claims.organization_id; claims.scope;
 ```
 
 Or configure it directly with `new TokenVerifier({ issuer, audience, jwksUrl })`. Both `issuer` and `audience`
-are required. The verifier accepts ES256 only, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
-with 30 seconds of clock tolerance (`clockToleranceSeconds`), caches the keys for five minutes, and refetches
-them for an unknown `kid` at most every 30 seconds.
+are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
+with 30 seconds of clock tolerance (`clockToleranceSeconds`), and takes its key URLs from its options or the
+discovery document, never from the token. It caches the keys for the `max-age` the issuer sends, at most one
+hour (five minutes without one, never under 30 seconds), and refetches them for an unknown `kid` at most every
+30 seconds: a key rotated in is found, a made-up one fails without a flood of requests. If the issuer can't be
+reached, the keys in hand keep working until an hour after they were fetched; then tokens fail with
+`jwks_unavailable` until it answers again.
+
+### ML-DSA (post-quantum) tokens
+
+An application can have its tokens signed with ML-DSA-65 or ML-DSA-87 (FIPS 204, RFC 9964) instead of ES256.
+Their keys are published apart, at the discovery document's `pq_jwks_uri` (`/.well-known/jwks-pq.json`, a Qeet
+ID extension); `jwks_uri` never holds them. Pass `postQuantum: true` to read that key set too:
+
+```ts
+const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api.brightleaffoods.in", postQuantum: true });
+```
+
+It then verifies ES256 and ML-DSA tokens alike, each only with a key published for its own algorithm, so
+`none`, HMAC and algorithm confusion are refused. Where the issuer has post-quantum tokens off, discovery has no
+`pq_jwks_uri` and the verifier checks ES256 alone, without errors. `pq_jwks_uri` must be an https URL on
+`jwks_uri`'s origin, or the verifier isn't built. Discovery and the key sets follow no redirect to plain http,
+and the ML-DSA key set none off its origin, even with your own `fetch`. Configured directly, give both key sets:
+`new TokenVerifier({ issuer, audience, jwksUrl, pqJwksUrl, postQuantum: true })`, for example from a document
+`discover()` returned. With `jwksUrl` but no `pqJwksUrl`, only ES256 is accepted; with `baseUrl` alone, both
+default to its `/.well-known/` paths, and a 404 from the ML-DSA set means post-quantum tokens are off.
+
+ML-DSA needs Node.js 24.7 or later, where Web Crypto has it (Node prints an experimental-feature warning the
+first time). On Node.js 22, an ML-DSA token is refused with `unsupported_algorithm`, saying so, and ES256
+tokens still verify. ML-DSA tokens are larger: about 4.4 KB (ML-DSA-65) or 6.2 KB (ML-DSA-87).
 
 A token verified offline stays valid until it expires, even if its session was revoked. Where revocation must
 take effect at once, introspect instead:

@@ -790,25 +790,62 @@ const rows: [string, Call, string, string, unknown?][] = [
   ["emailTemplates.get", (c) => c.emailTemplates.get("t1", "invite"), "GET", "/v1/organizations/t1/email-templates/invite"],
   [
     "emailTemplates.update",
-    (c) => c.emailTemplates.update("t1", "invite", { subject: "Join {{org}}", body: "Hi" }),
+    (c) =>
+      c.emailTemplates.update("t1", "invite", {
+        content: {
+          subject: "Join {{organization_name}}",
+          heading: "You're invited",
+          message: "{{inviter_name}} invited you.",
+          button_text: "Join",
+        },
+        translations: {
+          hi: {
+            subject: "{{organization_name}} से जुड़ें",
+            heading: "आपको आमंत्रण",
+            message: "{{inviter_name}} ने आमंत्रित किया।",
+            button_text: "जुड़ें",
+          },
+        },
+        default_locale: "en",
+      }),
     "PUT",
     "/v1/organizations/t1/email-templates/invite",
-    { subject: "Join {{org}}", body: "Hi" },
+    {
+      content: {
+        subject: "Join {{organization_name}}",
+        heading: "You're invited",
+        message: "{{inviter_name}} invited you.",
+        button_text: "Join",
+      },
+      translations: {
+        hi: { subject: "{{organization_name}} से जुड़ें", heading: "आपको आमंत्रण", message: "{{inviter_name}} ने आमंत्रित किया।", button_text: "जुड़ें" },
+      },
+      default_locale: "en",
+    },
   ],
   ["emailTemplates.reset", (c) => c.emailTemplates.reset("t1", "invite"), "DELETE", "/v1/organizations/t1/email-templates/invite"],
   [
     "emailTemplates.preview",
-    (c) => c.emailTemplates.preview("t1", "invite", { vars: { org: "Brightleaf" } }),
+    (c) =>
+      c.emailTemplates.preview("t1", "verify_email", {
+        vars: { organization_name: "Brightleaf" },
+        locale: "en",
+        draft: { content: { subject: "Your code", heading: "Confirm your email", message: "Use this code for {{organization_name}}." } },
+      }),
     "POST",
-    "/v1/organizations/t1/email-templates/invite/preview",
-    { vars: { org: "Brightleaf" } },
+    "/v1/organizations/t1/email-templates/verify_email/preview",
+    {
+      vars: { organization_name: "Brightleaf" },
+      locale: "en",
+      draft: { content: { subject: "Your code", heading: "Confirm your email", message: "Use this code for {{organization_name}}." } },
+    },
   ],
   [
     "emailTemplates.sendTest",
-    (c) => c.emailTemplates.sendTest("t1", "invite", { draft: { subject: "s", body: "b" } }),
+    (c) => c.emailTemplates.sendTest("t1", "verify_email", { draft: { content: { subject: "s", heading: "h", message: "m" } } }),
     "POST",
-    "/v1/organizations/t1/email-templates/invite/test",
-    { draft: { subject: "s", body: "b" } },
+    "/v1/organizations/t1/email-templates/verify_email/test",
+    { draft: { content: { subject: "s", heading: "h", message: "m" } } },
   ],
   ["retention.get", (c) => c.retention.get("t1"), "GET", "/v1/organizations/t1/retention"],
   [
@@ -852,6 +889,7 @@ const rows: [string, Call, string, string, unknown?][] = [
     { api_key: { rate: 50, capacity: 100 } },
   ],
   ["rateLimits.reset", (c) => c.rateLimits.reset("t1"), "DELETE", "/v1/organizations/t1/rate-limits"],
+  ["encryptionKeys.get", (c) => c.encryptionKeys.get("t1"), "GET", "/v1/organizations/t1/encryption-keys"],
 ];
 
 describe("every method's request", () => {

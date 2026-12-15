@@ -98,3 +98,4 @@ export type * from "./resources/operations/email-templates.js";
 export type * from "./resources/operations/retention.js";
 export type * from "./resources/operations/log-sinks.js";
 export type * from "./resources/operations/rate-limits.js";
+export type * from "./resources/operations/encryption-keys.js";
