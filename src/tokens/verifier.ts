@@ -67,6 +67,8 @@ const JWKS_MAX_TTL_MS = 60 * 60 * 1000;
 /** An unknown `kid` refetches the keys at most this often: tokens with made-up kids can't amplify into JWKS requests. */
 const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 const JWKS_TIMEOUT_MS = 10_000;
+/** Redirects followed for discovery or a key set, at most. */
+const MAX_REDIRECTS = 5;
 const MAX_TOKEN_LENGTH = 16 * 1024;
 /** Each accepted algorithm and the length of its signature, in bytes. */
 const SIGNATURE_BYTES: Readonly<Record<string, number>> = { ES256: 64, "ML-DSA-65": 3309, "ML-DSA-87": 4627 };
@@ -282,17 +284,57 @@ export class TokenVerifier {
   }
 
   /** Fetches one key set. The ML-DSA one answers 404 where the issuer has post-quantum tokens off: no keys. */
-  async #fetchKeySet(url: string, optional: boolean): Promise<KeySet> {
+  async #fetchKeySet(url: string, pqKeySet: boolean): Promise<KeySet> {
     try {
-      const fetchImpl = this.#fetch; // called unbound, as fetch expects
-      const response = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
-      if (optional && response.status === 404) return { keys: [], ttlMs: JWKS_DEFAULT_TTL_MS };
+      const init = { headers: { accept: "application/json" }, signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) };
+      // The ML-DSA key set stays on its origin, as it was checked
+      const response = await fetchFollowingSafeRedirects(this.#fetch, url, init, pqKeySet);
+      if (pqKeySet && response.status === 404) return { keys: [], ttlMs: JWKS_DEFAULT_TTL_MS };
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const document = (await response.json()) as { keys?: Jwk[] } | null;
       return { keys: Array.isArray(document?.keys) ? document.keys : [], ttlMs: cacheTtl(response.headers.get("cache-control")) };
     } catch (error) {
       throw new TokenVerificationError("jwks_unavailable", "The issuer's signing keys could not be fetched.", { cause: error });
     }
+  }
+}
+
+/**
+ * Fetches `url`, following redirects by hand: never to plain http, and with `sameOrigin` never off `url`'s
+ * origin, so a redirect can't undo a check made on the URL.
+ */
+export async function fetchFollowingSafeRedirects(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  sameOrigin: boolean,
+): Promise<Response> {
+  const origin = new URL(url).origin;
+  const checkTarget = (target: URL): void => {
+    if (target.protocol !== "https:") throw new Error(`Refused a redirect from ${url} to a non-https URL.`);
+    if (sameOrigin && target.origin !== origin) throw new Error(`Refused a redirect from ${url} to another origin.`);
+  };
+  let current = url;
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetchImpl(current, { ...init, redirect: "manual" });
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (location === null) {
+      // A fetch that followed redirects anyway is held to the same rules
+      if (response.redirected && response.url !== "") {
+        try {
+          checkTarget(new URL(response.url));
+        } catch (error) {
+          await response.body?.cancel();
+          throw error;
+        }
+      }
+      return response;
+    }
+    await response.body?.cancel();
+    if (redirects === MAX_REDIRECTS) throw new Error(`More than ${MAX_REDIRECTS} redirects from ${url}.`);
+    const next = new URL(location, current);
+    checkTarget(next);
+    current = next.href;
   }
 }
 

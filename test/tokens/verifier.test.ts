@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery, discover } from "../../src/index.js";
+import { NetworkError, TokenVerificationError, TokenVerifier, createTokenVerifierFromDiscovery, discover } from "../../src/index.js";
 
 const ISSUER = "https://api.id.qeet.in";
 const AUDIENCE = "qeet-id";
@@ -454,6 +454,87 @@ describe("TokenVerifier with postQuantum", () => {
     });
     await expect(verifier.verify(await sign(ec, claims()))).resolves.toBeTruthy();
     expect(issuer.calls).not.toContain(PQ_JWKS_URL);
+  });
+
+  /** A server answering by URL: a key set, a redirect, or 404. Records each URL fetched and its redirect mode. */
+  function routes(table: Record<string, { keys: unknown[] } | { redirect: string }>) {
+    const calls: { url: string; redirect: RequestInit["redirect"] }[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, redirect: init.redirect });
+      const route = table[url];
+      if (route === undefined) return new Response("", { status: 404 });
+      if ("redirect" in route) return new Response(null, { status: 302, headers: { location: route.redirect } });
+      return new Response(JSON.stringify(route.keys === undefined ? route : { keys: route.keys }), {
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    return { fetch: fetchImpl, calls, urls: () => calls.map((call) => call.url) };
+  }
+
+  it("follows no redirect to plain http, for discovery or a key set", async () => {
+    const ec = await signingKey("ec");
+    const downgrade = routes({ [JWKS_URL]: { redirect: "http://api.id.qeet.in/.well-known/jwks.json" } });
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: downgrade.fetch });
+    const error = await verifier.verify(await sign(ec, claims())).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "jwks_unavailable", cause: { message: expect.stringContaining("non-https") } });
+    expect(downgrade.urls()).toEqual([JWKS_URL]);
+    expect(downgrade.calls.every((call) => call.redirect === "manual")).toBe(true);
+
+    const discovery = routes({
+      "https://api.id.qeet.in/.well-known/openid-configuration": { redirect: "http://api.id.qeet.in/.well-known/openid-configuration" },
+    });
+    await expect(discover({ fetch: discovery.fetch })).rejects.toBeInstanceOf(NetworkError);
+    expect(discovery.urls()).toEqual(["https://api.id.qeet.in/.well-known/openid-configuration"]);
+
+    const loop = routes({ [JWKS_URL]: { redirect: JWKS_URL } });
+    const looping = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: loop.fetch });
+    expect(await codeOf(looping.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+    expect(loop.calls).toHaveLength(6);
+  });
+
+  it("holds a fetch that follows redirects itself to the same rules", async () => {
+    const ec = await signingKey("ec");
+    /** An app's fetch that ignores redirect: "manual" and lands on `finalUrl`. */
+    const landingOn = (finalUrl: string, keys: unknown[]) =>
+      (async () => {
+        const response = new Response(JSON.stringify({ keys }), { headers: { "content-type": "application/json" } });
+        Object.defineProperties(response, { redirected: { value: true }, url: { value: finalUrl } });
+        return response;
+      }) as typeof fetch;
+    const downgraded = new TokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      fetch: landingOn("http://api.id.qeet.in/jwks.json", [ec.jwk]),
+    });
+    expect(await codeOf(downgraded.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+    const pqElsewhere = (async (input: string | URL | Request) => {
+      const url = String(input);
+      return landingOn(url === PQ_JWKS_URL ? "https://keys.evil.example/jwks-pq.json" : "https://cdn.id.qeet.in/jwks.json", [ec.jwk])(url);
+    }) as typeof fetch;
+    const offOrigin = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: pqElsewhere, postQuantum: true });
+    expect(await codeOf(offOrigin.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+    const classicalOnly = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: pqElsewhere });
+    await expect(classicalOnly.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+  });
+
+  it("keeps the ML-DSA key set on its origin, and follows other https redirects", async () => {
+    const ec = await signingKey("ec");
+    const offOrigin = routes({ [JWKS_URL]: { keys: [ec.jwk] }, [PQ_JWKS_URL]: { redirect: "https://keys.evil.example/jwks-pq.json" } });
+    const refused = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: offOrigin.fetch, postQuantum: true });
+    expect(await codeOf(refused.verify(await sign(ec, claims())))).toBe("jwks_unavailable");
+    expect(offOrigin.urls()).not.toContain("https://keys.evil.example/jwks-pq.json");
+
+    // Within its origin the ML-DSA set may move, and jwks.json may move to another https origin.
+    const moved = routes({
+      [JWKS_URL]: { redirect: "https://cdn.id.qeet.in/jwks.json" },
+      "https://cdn.id.qeet.in/jwks.json": { keys: [] },
+      [PQ_JWKS_URL]: { redirect: "/keys/jwks-pq.json" },
+      "https://api.id.qeet.in/keys/jwks-pq.json": { keys: [ec.jwk] },
+    });
+    const following = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: moved.fetch, postQuantum: true });
+    await expect(following.verify(await sign(ec, claims()))).resolves.toBeTruthy();
+    expect(moved.urls()).toEqual([JWKS_URL, PQ_JWKS_URL, "https://cdn.id.qeet.in/jwks.json", "https://api.id.qeet.in/keys/jwks-pq.json"]);
   });
 
   it("loads no ML-DSA key without postQuantum, even one published beside the ES256 keys", async () => {

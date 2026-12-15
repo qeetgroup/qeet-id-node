@@ -315,7 +315,8 @@ const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api
 It then verifies ES256 and ML-DSA tokens alike, each only with a key published for its own algorithm, so
 `none`, HMAC and algorithm confusion are refused. Where the issuer has post-quantum tokens off, discovery has no
 `pq_jwks_uri` and the verifier checks ES256 alone, without errors. `pq_jwks_uri` must be an https URL on
-`jwks_uri`'s origin, or the verifier isn't built. Configured directly, give both key sets:
+`jwks_uri`'s origin, or the verifier isn't built. Discovery and the key sets follow no redirect to plain http,
+and the ML-DSA key set none off its origin, even with your own `fetch`. Configured directly, give both key sets:
 `new TokenVerifier({ issuer, audience, jwksUrl, pqJwksUrl, postQuantum: true })`, for example from a document
 `discover()` returned. With `jwksUrl` but no `pqJwksUrl`, only ES256 is accepted; with `baseUrl` alone, both
 default to its `/.well-known/` paths, and a 404 from the ML-DSA set means post-quantum tokens are off.

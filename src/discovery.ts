@@ -1,6 +1,6 @@
 import { ApiError, NetworkError, TimeoutError, TokenVerificationError } from "./core/errors.js";
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from "./core/config.js";
-import { TokenVerifier, isPqJwksUrlAllowed, type TokenVerifierOptions } from "./tokens/verifier.js";
+import { TokenVerifier, fetchFollowingSafeRedirects, isPqJwksUrlAllowed, type TokenVerifierOptions } from "./tokens/verifier.js";
 
 /**
  * The authorization server's metadata (OpenID Connect Discovery 1.0, RFC
@@ -50,7 +50,12 @@ export async function discover(options: DiscoverOptions = {}): Promise<Discovery
   let response: Response;
   let text: string;
   try {
-    response = await (options.fetch ?? globalThis.fetch)(url, { headers: { accept: "application/json" }, signal });
+    response = await fetchFollowingSafeRedirects(
+      options.fetch ?? globalThis.fetch,
+      url,
+      { headers: { accept: "application/json" }, signal },
+      false,
+    );
     text = await response.text();
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;

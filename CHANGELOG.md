@@ -36,6 +36,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `description`, `translations`, `default_locale`, `variables` and `delivery_scope`.
 - **`emailTemplates.list` also returns `capabilities`** (`localization`, `test_email`: whether `sendTest`
   can send), and `EmailTemplatePreview` gains `preheader`.
+- **Discovery and the token verifier's key sets follow redirects by hand:** never to plain http, and for the
+  ML-DSA key set never off its origin. A `fetch` you pass gets `redirect: "manual"`; one that follows
+  redirects anyway is held to the same rules by its `response.url`.
 - **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
   five minutes, as before, when the response names none. When the issuer can't be reached, the keys in hand
   now stop working an hour after they were fetched, where before they were used until it answered again.
