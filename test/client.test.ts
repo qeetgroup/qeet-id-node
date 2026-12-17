@@ -42,6 +42,7 @@ describe("the package", () => {
         "WebhookVerificationError",
         "WorkloadTokenProvider",
         "azureManagedIdentityToken",
+        "challengeFor",
         "constructWebhookEvent",
         "createTokenVerifierFromDiscovery",
         "delegationChain",
@@ -51,8 +52,11 @@ describe("the package", () => {
         "identityTokenFromEnv",
         "identityTokenFromFile",
         "isDelegated",
+        "protectedResourceMetadata",
+        "protectedResourceMetadataFromDiscovery",
         "signWebhookPayload",
         "verifyWebhookSignature",
+        "wwwAuthenticate",
       ].sort(),
     );
   });

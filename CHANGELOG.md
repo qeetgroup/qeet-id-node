@@ -31,6 +31,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `QEET_ID_TRUST_SOURCE_ID` with `QEET_ID_IDENTITY_TOKEN_FILE` or `QEET_ID_IDENTITY_TOKEN`.
 - `workloadIdentity`: the platform presets, `trustSources` (list, create, get, update, delete, test a token) and
   `rules` (list, create, get, update, delete).
+- **MCP servers:** `protectedResourceMetadata`, `protectedResourceMetadataFromDiscovery` (RFC 9728),
+  `wwwAuthenticate` (RFC 6750 §3, RFC 9728 §5.1) and `challengeFor`, which turns a `TokenGuard` or
+  `TokenVerifier` refusal into the status and `WWW-Authenticate` header MCP clients follow.
+- **`oauth.registerClient`:** RFC 7591 dynamic client registration of a public client, without the API key;
+  its refusals are `OAuthError`s `invalid_redirect_uri` and `invalid_client_metadata`.
+- **Self-registered applications:** `applications.approve`, `applications.getSelfRegistrationPolicy` and
+  `applications.setSelfRegistrationPolicy`; `Application` gains `registration`, `external_client_id`,
+  `verified`, `pending_approval`, `approved_at`, `approved_by` and `last_used_at`.
 
 ## [0.2.0] — 2026-12-17
 

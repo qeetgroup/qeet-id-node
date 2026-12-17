@@ -173,7 +173,7 @@ named(InternalServerError, "InternalServerError");
 export class ServiceUnavailableError extends InternalServerError {}
 named(ServiceUnavailableError, "ServiceUnavailableError");
 
-/** The error codes of RFC 6749 §5.2, RFC 8628 §3.5 and RFC 8707 §2 that the token endpoints answer with. */
+/** The error codes of RFC 6749 §5.2, RFC 8628 §3.5, RFC 8707 §2 and RFC 7591 §3.2.2 that the OAuth endpoints answer with. */
 export type OAuthErrorCode =
   | "invalid_request"
   | "invalid_client"
@@ -185,7 +185,9 @@ export type OAuthErrorCode =
   | "authorization_pending"
   | "slow_down"
   | "access_denied"
-  | "expired_token";
+  | "expired_token"
+  | "invalid_redirect_uri"
+  | "invalid_client_metadata";
 
 /**
  * An OAuth token endpoint refused the request. These endpoints answer in the
