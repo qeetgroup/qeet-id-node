@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-17
+
+Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
+grant at one token endpoint. The API accepts only the new names, so 0.1.0 can no longer reach the
+calls below: upgrade, and rename as listed.
+
 ### Added
 
 - **ML-DSA tokens (post-quantum).** `TokenVerifier` and `createTokenVerifierFromDiscovery` take
@@ -21,6 +27,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   server has key management off.
 - **`SigningKey` gains `activates_at` and `retired_reason`**: when a server-made candidate starts signing
   (ML-DSA, or ES256 with key management on), and `compromised` for a key withdrawn at once.
+- **`users.list` filters:** `admins_without_mfa`, `in_group`, `id` and `email` (repeated, up to 200
+  each), `include_deleted`, and `sort` (`created`, `name`, `last_seen`) with `order`, paged by cursor in
+  every order. `User` carries `deleted_at`, and its status may be `deleted`, on a list that includes
+  deleted members.
+- `ipRules.list` reports `truncated`; `AuthHook.previous_secret_expires_at`; SAML service providers
+  take `status` on create and update, and their `certificate_details` may be null; the audit chain's
+  `reason_code` may be `audit.chain_checkpoint_gone` or `audit.chain_checkpoint_unsigned`.
 
 ### Changed
 
@@ -42,15 +55,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
   five minutes, as before, when the response names none. When the issuer can't be reached, the keys in hand
   now stop working an hour after they were fetched, where before they were used until it answered again.
-
-## [0.2.0] — 2026-11-21
-
-Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
-grant at one token endpoint. The API accepts only the new names, so 0.1.0 can no longer reach the
-calls below: upgrade, and rename as listed.
-
-### Changed
-
 - **`tenants` is `organizations`** (`qeetId.organizations.get`, `update`, `delete`, `cancelDeletion`),
   and the types follow: `Tenant` → `Organization`, `TenantUpdateParams` → `OrganizationUpdateParams`,
   `TenantDeletion` → `OrganizationDeletion`, `TenantBranding` → `OrganizationBranding`,
@@ -87,16 +91,6 @@ calls below: upgrade, and rename as listed.
 - **`threatDetection.getBotActivity`** reads the page's detections from `items`
   (`BotActivity.items`; the API sends no `recent`).
 - **`SamlConnectionUpdateParams`** is its own type, with `allow_idp_initiated`.
-
-### Added
-
-- **`users.list` filters:** `admins_without_mfa`, `in_group`, `id` and `email` (repeated, up to 200
-  each), `include_deleted`, and `sort` (`created`, `name`, `last_seen`) with `order`, paged by cursor in
-  every order. `User` carries `deleted_at`, and its status may be `deleted`, on a list that includes
-  deleted members.
-- `ipRules.list` reports `truncated`; `AuthHook.previous_secret_expires_at`; SAML service providers
-  take `status` on create and update, and their `certificate_details` may be null; the audit chain's
-  `reason_code` may be `audit.chain_checkpoint_gone` or `audit.chain_checkpoint_unsigned`.
 
 ### Fixed
 
