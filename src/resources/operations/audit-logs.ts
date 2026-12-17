@@ -66,7 +66,8 @@ export interface AuditAnomaly {
   actor_user_id: string | null;
   actor_email?: string | null;
   score: number;
-  reasons: ("new_action_type" | "unusual_hour" | "new_ip")[];
+  /** The scoring signals, or one detector: an unused administrator, its return, or a grant spike. */
+  reasons: ("new_action_type" | "unusual_hour" | "new_ip" | "dormant_admin" | "admin_reactivated" | "grant_spike")[];
   status: "open" | "resolved";
   resolved_at: string | null;
   resolved_by: string | null;
@@ -75,7 +76,35 @@ export interface AuditAnomaly {
   ip?: string | null;
   event_at?: string;
   created_at: string;
+  /** A detector's evidence, also on its audit event: counts, thresholds, sign-ins and event ids. */
+  details?: Record<string, unknown>;
+  /** How it was resolved; absent while open. */
+  resolution?: "reviewed" | "suspended";
 }
+
+/** The result of suspending the account an anomaly is about. */
+export interface AnomalySuspension {
+  user_id: string;
+  /** False when the account already was suspended. */
+  suspended: boolean;
+  resolution: "suspended";
+}
+
+/** Dormant-admin and grant-spike alerts: when each fires and who is emailed. */
+export interface PrivilegeAlertSettings {
+  organization_id: string;
+  /** An administrator unused for `days` (14 to 365, 60 by default), and its return. */
+  dormant_admins: { enabled: boolean; days: number };
+  /** Unusually many grants in an hour, never fewer than `min_grants` (3 to 1000, 10 by default). */
+  grant_spikes: { enabled: boolean; min_grants: number };
+  /** The active owners, up to 20 active members, up to 5 other addresses. The account an alert is about never gets it. */
+  recipients: { owners: boolean; user_ids: string[]; emails: string[] };
+  /** When they were last saved; absent for the defaults. */
+  updated_at?: string;
+}
+
+/** The settings `updatePrivilegeAlertSettings` replaces: every part, in full. */
+export type PrivilegeAlertSettingsUpdateParams = Omit<PrivilegeAlertSettings, "organization_id" | "updated_at">;
 
 export interface AuditAnomalySettings {
   organization_id: string;
@@ -108,6 +137,25 @@ export class AuditAnomalies extends ApiResource {
 
   async resolve(organizationId: string, anomalyId: string, options?: RequestOptions): Promise<void> {
     await this._send("POST", path`/v1/organizations/${organizationId}/audit/anomalies/${anomalyId}/resolve`, undefined, options);
+  }
+
+  /** Suspends the account an open anomaly is about, as `users.update` would, and resolves it as suspended. */
+  async suspend(organizationId: string, anomalyId: string, options?: RequestOptions): Promise<AnomalySuspension> {
+    return this._send("POST", path`/v1/organizations/${organizationId}/audit/anomalies/${anomalyId}/suspend`, undefined, options);
+  }
+
+  /** The dormant-admin and grant-spike alert settings, or the defaults. */
+  async getPrivilegeAlertSettings(organizationId: string, options?: RequestOptions): Promise<PrivilegeAlertSettings> {
+    return this._get(path`/v1/organizations/${organizationId}/audit/privilege-alert-settings`, undefined, options);
+  }
+
+  /** Replaces the dormant-admin and grant-spike alert settings. Leaving the defaults needs the privilege_alerts plan feature. */
+  async updatePrivilegeAlertSettings(
+    organizationId: string,
+    settings: PrivilegeAlertSettingsUpdateParams,
+    options?: RequestOptions,
+  ): Promise<PrivilegeAlertSettings> {
+    return this._send("PUT", path`/v1/organizations/${organizationId}/audit/privilege-alert-settings`, settings, options);
   }
 
   async getSettings(organizationId: string, options?: RequestOptions): Promise<AuditAnomalySettings> {

@@ -41,6 +41,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `verified`, `pending_approval`, `approved_at`, `approved_by` and `last_used_at`.
 - **Sign-in by phone.** `authPolicies.getPhoneSignIn` and `authPolicies.updatePhoneSignIn` read and replace an
   organization's sign-in by SMS or WhatsApp (`PhoneSignInSettings`); second-factor types include `"whatsapp"`.
+- Dormant-admin and grant-spike alerts: `auditLogs.anomalies.getPrivilegeAlertSettings` and
+  `updatePrivilegeAlertSettings` (`PrivilegeAlertSettings`), and `auditLogs.anomalies.suspend`, which suspends the
+  account an anomaly is about and resolves it (`AnomalySuspension`). `AuditAnomaly` gains `details` and `resolution`,
+  and the reasons `dormant_admin`, `admin_reactivated` and `grant_spike`.
 
 ## [0.2.0] — 2026-12-17
 
