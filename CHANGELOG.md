@@ -13,6 +13,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   test organization. Creating, joining, resetting and deleting one refuse API keys, so they aren't wrapped.
 - **`test_organization`** on `AccessTokenClaims` and `Introspection`: `true` on a token issued in a test
   organization, absent elsewhere.
+- **Delegation chains (RFC 8693).** `act` on `AccessTokenClaims` and `Introspection` is a `DelegationAct`, nesting
+  the earlier actors, with `actor_type` and `agent_id`. `delegationChain(act)` lists the actors from the first to act
+  for the person to the current one, and `isDelegated(claims)` says whether anyone acts. `Introspection` adds
+  `exchange_depth`, and `introspect(token, client, { explain: true })` adds `delegation`, the chain explained hop by
+  hop with each scope removed and why, a `summary` and `trace` lines.
+- **`applications.delegation`:** `getPolicy` and `setPolicy` for the organization's ceilings (chain depth, the scopes
+  a delegated token may hold, and `may_act`), and `explain` for one delegated token by its jti.
 
 ## [0.2.0] — 2026-12-17
 

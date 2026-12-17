@@ -1,4 +1,5 @@
 import { TokenVerificationError } from "../core/errors.js";
+import type { DelegationAct } from "./delegation.js";
 import { DEFAULT_BASE_URL, trimTrailingSlashes } from "../core/config.js";
 
 /** The claims of a Qeet ID access token, as the token carries them. */
@@ -21,8 +22,8 @@ export interface AccessTokenClaims {
   /** `service` or `agent` on a machine token; absent on a user's. */
   actor_type?: "service" | "agent" | (string & {});
   agent_id?: string;
-  /** RFC 8693: the party acting for the subject, on a delegated token. */
-  act?: { sub: string };
+  /** RFC 8693 §4.1: the current actor on a delegated token, the earlier ones nested; `delegationChain` lists them. */
+  act?: DelegationAct;
   /** RFC 9068: the application the token was issued to. */
   client_id?: string;
   /** How many token exchanges produced this token. */
