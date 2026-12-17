@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Webhook events for account rights and consent.** `WEBHOOK_EVENT_TYPES` names `user.erased` (an account
+  erased at its owner's request), `consent.withdrawn` (a person withdrew an application's access), and
+  `consent.purpose_granted` and `consent.purpose_withdrawn` (a person answered a consent purpose), as the API now
+  sends them.
 - **Test organizations:** `qeetId.organizations.testOrganizations.list(organizationId)` and
   `.get(organizationId, testOrganizationId)`, and `Organization.parent_organization_id`, set only on a
   test organization. Creating, joining, resetting and deleting one refuse API keys, so they aren't wrapped.
