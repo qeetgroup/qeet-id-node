@@ -20,6 +20,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hop with each scope removed and why, a `summary` and `trace` lines.
 - **`applications.delegation`:** `getPolicy` and `setPolicy` for the organization's ceilings (chain depth, the scopes
   a delegated token may hold, and `may_act`), and `explain` for one delegated token by its jti.
+- **`sendingDomain`**: `get` reads the organization's sending domain (the DNS records to publish, what
+  the last check found for each, its status and 30-day bounce and complaint rates), and `verify` checks
+  it now (`retrySafe`). Setting and removing it need a person's step-up, so they aren't wrapped.
 
 ## [0.2.0] — 2026-12-17
 

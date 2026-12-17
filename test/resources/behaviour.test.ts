@@ -119,6 +119,17 @@ describe("checks", () => {
     expect(requests[2]?.url.searchParams.get("explain")).toBe("true");
   });
 
+  it("sendingDomain.verify is a retry-safe POST answering the domain", async () => {
+    const domain = { domain: "example.com", status: "verified", dns_records: [{ purpose: "ownership", status: "found" }] };
+    const { client, requests } = mockClient([
+      { status: 503, body: envelope("server.overloaded"), headers: { "retry-after": "0" } },
+      { body: domain },
+    ]);
+    await expect(client.sendingDomain.verify("t1")).resolves.toMatchObject({ status: "verified" });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.method).toBe("POST");
+  });
+
   it("listEffective fills in missing lists", async () => {
     const { client } = mockClient([{ body: { permissions: ["user.read"] } }]);
     await expect(client.permissions.listEffective("t1", "u1")).resolves.toEqual({ permissions: ["user.read"], grants: [] });
