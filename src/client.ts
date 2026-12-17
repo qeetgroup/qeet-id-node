@@ -28,7 +28,7 @@ import { Branding } from "./resources/identity/branding.js";
 import { Domains } from "./resources/identity/domains.js";
 import { Groups } from "./resources/identity/groups.js";
 import { Invitations } from "./resources/identity/invitations.js";
-import { Tenants } from "./resources/identity/tenants.js";
+import { Organizations } from "./resources/identity/organizations.js";
 import { Users } from "./resources/identity/users.js";
 import { Analytics } from "./resources/operations/analytics.js";
 import { AuditLogs } from "./resources/operations/audit-logs.js";
@@ -37,6 +37,7 @@ import { EmailTemplates } from "./resources/operations/email-templates.js";
 import { Gdpr } from "./resources/operations/gdpr.js";
 import { LogSinks } from "./resources/operations/log-sinks.js";
 import { RateLimits } from "./resources/operations/rate-limits.js";
+import { EncryptionKeys } from "./resources/operations/encryption-keys.js";
 import { Retention } from "./resources/operations/retention.js";
 
 /** Configures a `QeetID` client. */
@@ -79,8 +80,8 @@ export class QeetID {
   /** The base URL requests go to. */
   readonly baseUrl: string;
 
-  // Identity: the organisation, its people and groups.
-  readonly tenants: Tenants;
+  // Identity: the organization, its people and groups.
+  readonly organizations: Organizations;
   readonly domains: Domains;
   readonly users: Users;
   readonly groups: Groups;
@@ -126,6 +127,7 @@ export class QeetID {
   readonly retention: Retention;
   readonly logSinks: LogSinks;
   readonly rateLimits: RateLimits;
+  readonly encryptionKeys: EncryptionKeys;
 
   constructor(options: QeetIDOptions = {}) {
     if (options.apiKey !== undefined && (typeof options.apiKey !== "string" || options.apiKey.trim() === "")) {
@@ -145,7 +147,7 @@ export class QeetID {
       logger: options.logger,
     });
 
-    this.tenants = new Tenants(http);
+    this.organizations = new Organizations(http);
     this.domains = new Domains(http);
     this.users = new Users(http);
     this.groups = new Groups(http);
@@ -187,5 +189,6 @@ export class QeetID {
     this.retention = new Retention(http);
     this.logSinks = new LogSinks(http);
     this.rateLimits = new RateLimits(http);
+    this.encryptionKeys = new EncryptionKeys(http);
   }
 }

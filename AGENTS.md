@@ -11,7 +11,7 @@ and Biome, **zero runtime dependencies**, built by tsdown into ES module and Com
 declarations. Not yet published.
 
 It is a **client of a contract it does not own.** The contract is `qeet-id-server`'s five OpenAPI
-documents (`api/openapi/{auth,management,federation,developer,operations}.yaml`), with the server's
+documents (`api/openapi/{identity,access,federation,developer,operations}.yaml`), with the server's
 handlers and route policy (`internal/bootstrap/permissions.go`) as the tiebreaker. The SDK wraps them
 and never adds behaviour the API lacks.
 
@@ -44,7 +44,7 @@ Decisions: `docs/design-decisions/` (ADR-0001 to ADR-0006), all binding.
    `PUT`, `PATCH`, another POST, an OAuth grant or directory sign-in retryable. Never retry
    `auth.session_revoked`.
 7. **Never weaken verification:** `src/webhooks/verify.ts` (HMAC, timestamp, constant-time compare),
-   `src/tokens/verifier.ts` (ES256, issuer, audience), `src/core/http.ts` (API key handling).
+   `src/tokens/verifier.ts` (ES256 or ML-DSA in the key's own algorithm, issuer, audience), `src/core/http.ts` (API key handling).
 8. **No credentials anywhere they could leak:** not in errors, logs, `inspect` output or tests'
    snapshots. Secrets live in private `#` fields.
 9. **New types are exported** through `src/index.ts` (`export type * from` each resource file).

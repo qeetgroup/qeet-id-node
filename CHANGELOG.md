@@ -6,6 +6,97 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-17
+
+Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth
+grant at one token endpoint. The API accepts only the new names, so 0.1.0 can no longer reach the
+calls below: upgrade, and rename as listed.
+
+### Added
+
+- **ML-DSA tokens (post-quantum).** `TokenVerifier` and `createTokenVerifierFromDiscovery` take
+  `postQuantum: true` to verify the tokens of applications signed with ML-DSA-65 or ML-DSA-87 (FIPS 204,
+  RFC 9964), with the keys at the discovery document's `pq_jwks_uri` (`/.well-known/jwks-pq.json`); ES256
+  keys still come from `jwks_uri`. Without `pq_jwks_uri` (post-quantum tokens off) the verifier checks ES256
+  alone; a `pq_jwks_uri` that isn't https on `jwks_uri`'s origin is refused. Without `postQuantum`, ML-DSA
+  tokens are refused and no ML-DSA key is loaded. Each key verifies only its own algorithm. Needs Node.js
+  24.7 or later; elsewhere an ML-DSA token is refused with `unsupported_algorithm`. `TokenVerifierOptions`
+  gains `pqJwksUrl`, `TokenVerifier` gains `pqJwksUrl` and `DiscoveryDocument` gains `pq_jwks_uri`.
+- **`encryptionKeys.get(organizationId)`**: what protects the organization's stored secrets: the data key's
+  strength and custody, its rotation, and how long a deleted organization's data stays in backups. 404 while the
+  server has key management off.
+- **`SigningKey` gains `activates_at` and `retired_reason`**: when a server-made candidate starts signing
+  (ML-DSA, or ES256 with key management on), and `compromised` for a key withdrawn at once.
+- **`users.list` filters:** `admins_without_mfa`, `in_group`, `id` and `email` (repeated, up to 200
+  each), `include_deleted`, and `sort` (`created`, `name`, `last_seen`) with `order`, paged by cursor in
+  every order. `User` carries `deleted_at`, and its status may be `deleted`, on a list that includes
+  deleted members.
+- `ipRules.list` reports `truncated`; `AuthHook.previous_secret_expires_at`; SAML service providers
+  take `status` on create and update, and their `certificate_details` may be null; the audit chain's
+  `reason_code` may be `audit.chain_checkpoint_gone` or `audit.chain_checkpoint_unsigned`.
+
+### Changed
+
+- **Breaking: `emailTemplates.update`, `preview` and `sendTest` take the template as the API now does**
+  (since 10 Dec 2026): its words in `content` (`subject`, `preheader`, `heading`, `message`, `button_text`
+  for a link template), with `translations` and `default_locale` beside it. The API refuses the old
+  `subject`, `body` and `options` with 400. To update, change `update(organizationId, key, { subject, body })`
+  to `update(organizationId, key, { content: { subject, heading, message, button_text } })`, and the same
+  for `draft` in `preview` and `sendTest`.
+- **The types follow:** `EmailLocalizedContent` holds those words; `EmailTemplateContent` is
+  `{ content, translations?, default_locale? }`; `EmailTemplateOptions` is removed, as the API dropped
+  `show_logo`, `alignment` and `body_html`. `EmailTemplate` gains `kind` (`code` or `link`) and always has
+  `description`, `translations`, `default_locale`, `variables` and `delivery_scope`.
+- **`emailTemplates.list` also returns `capabilities`** (`localization`, `test_email`: whether `sendTest`
+  can send), and `EmailTemplatePreview` gains `preheader`.
+- **Discovery and the token verifier's key sets follow redirects by hand:** never to plain http, and for the
+  ML-DSA key set never off its origin. A `fetch` you pass gets `redirect: "manual"`; one that follows
+  redirects anyway is held to the same rules by its `response.url`.
+- **The token verifier caches keys for the issuer's `max-age`**, at most one hour and at least 30 seconds;
+  five minutes, as before, when the response names none. When the issuer can't be reached, the keys in hand
+  now stop working an hour after they were fetched, where before they were used until it answered again.
+- **`tenants` is `organizations`** (`qeetId.organizations.get`, `update`, `delete`, `cancelDeletion`),
+  and the types follow: `Tenant` → `Organization`, `TenantUpdateParams` → `OrganizationUpdateParams`,
+  `TenantDeletion` → `OrganizationDeletion`, `TenantBranding` → `OrganizationBranding`,
+  `TenantRateLimits` → `OrganizationRateLimits`. Every `tenantId` argument is `organizationId`.
+- **Paths:** every `/v1/tenants/{tenantID}/…` call goes to `/v1/organizations/{organizationID}/…`, and
+  `roles.assign`, `roles.unassign` and `permissions.listEffective` to
+  `/v1/users/{userID}/organizations/{organizationID}/…`.
+- **Fields:** every `tenant_id` is `organization_id`: in requests and answers, the webhook event's
+  envelope, introspection and `AccessTokenClaims` (the access token's claim). A user's
+  `home_tenant_name` is `home_organization_name`.
+- **Values:** the rate-limit bucket `tenant` is `organization`, an email template's `delivery_scope`
+  `"tenant"` is `"organization"`, a permission check's deciding `model` `"tenant"` is `"organization"`,
+  and the webhook events `tenant.suspended`, `tenant.reactivated` and `tenant.deleted` are
+  `organization.suspended`, `organization.reactivated` and `organization.deleted`.
+- **One token endpoint:** `authorizationCodeGrant`, `refreshTokenGrant`, `tokenExchangeGrant`,
+  `deviceCodeGrant` and `cibaGrant` post to `POST /v1/oauth/token`, as `clientCredentialsGrant` does;
+  `/v1/oauth/token-code` is gone from the API.
+- **Agent tokens:** `agents.createToken(agentId, secret)` is the `client_credentials` grant at
+  `/v1/oauth/token`, with the agent's id as `client_id` and its secret as `client_secret`
+  (`/v1/agents/token` is gone). A refusal throws `OAuthError` (`invalid_client`, or
+  `unauthorized_client` for an agent that isn't active), and it is never retried. `AgentToken` is
+  `ClientCredentialsToken`, with `expires_at` and `scope`.
+- **`Organization` follows the API document:** it carries `logo_url`, its plan may be `starter`, its
+  `metadata` may be null and `deletion_due_at` is always present (null when no deletion is scheduled).
+  `OrganizationUpdateParams` takes `logo_url`, and no longer `plan`, which an update doesn't take.
+- **Request fields the API doesn't take are gone:** `GroupCreateParams.organization_id` (a group is
+  created in the API key's organization); the security policy's `password_min_length` and
+  `password_complexity` (ignored and never returned: password rules are `authPolicies`'), with
+  `update` and `replace` taking `SecurityPolicyUpdateParams`, without the read-only
+  `mfa_enforced_since`; and the branding's `email_from_address` (ignored and never returned).
+- **`auditLogs.anomalies.updateSettings`** takes `AuditAnomalySettingsUpdateParams`, all three
+  settings required as the API replaces them all; the answer, `AuditAnomalySettings`, carries
+  `organization_id`.
+- **`threatDetection.getBotActivity`** reads the page's detections from `items`
+  (`BotActivity.items`; the API sends no `recent`).
+- **`SamlConnectionUpdateParams`** is its own type, with `allow_idp_initiated`.
+
+### Fixed
+
+- `users.list({ mfa })` sends `mfa=on` or `mfa=off`, as the API takes it; `true` and `false` were
+  refused with 400.
+
 ## [0.1.0] — 2026-11-05
 
 The first published version: a rework of the whole SDK against the API as it is today. The 0.1.0
@@ -207,5 +298,6 @@ ahead of the sibling Go SDK, which does not yet have them. See
 the folder layout and [docs/design-decisions/](docs/design-decisions/) for
 every Node-specific API-shape trade-off.
 
-[Unreleased]: https://github.com/qeetgroup/qeet-id-node/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/qeetgroup/qeet-id-node/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/qeetgroup/qeet-id-node/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/qeetgroup/qeet-id-node/releases/tag/v0.1.0
