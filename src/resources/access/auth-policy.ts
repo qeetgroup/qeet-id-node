@@ -42,6 +42,15 @@ export interface AuthPolicyUsage {
   magic_link_enabled: boolean;
 }
 
+/** Sign-in by a code sent by SMS or WhatsApp. Off, SMS and "IN" until the organization saves its own. */
+export interface PhoneSignInSettings {
+  enabled: boolean;
+  sms: boolean;
+  whatsapp: boolean;
+  /** ISO 3166-1 alpha-2 codes whose numbers may sign in; stored upper-case and sorted. */
+  countries: string[];
+}
+
 /** Manages the organization's sign-in policy: methods, password rules and lockout. */
 export class AuthPolicies extends ApiResource {
   async get(organizationId: string, options?: RequestOptions): Promise<AuthPolicy> {
@@ -51,6 +60,16 @@ export class AuthPolicies extends ApiResource {
   /** Replaces the policy. Read it first and send it back whole. */
   async update(organizationId: string, policy: Omit<AuthPolicy, "lockout_limits">, options?: RequestOptions): Promise<AuthPolicy> {
     return this._send("PUT", path`/v1/organizations/${organizationId}/auth-policy`, policy, options);
+  }
+
+  /** The organization's sign-in by phone: on or off, its channels and countries. */
+  async getPhoneSignIn(organizationId: string, options?: RequestOptions): Promise<PhoneSignInSettings> {
+    return this._get(path`/v1/organizations/${organizationId}/phone-sign-in`, undefined, options);
+  }
+
+  /** Replaces the phone sign-in settings. Switching it on needs a plan with phone sign-in. */
+  async updatePhoneSignIn(organizationId: string, settings: PhoneSignInSettings, options?: RequestOptions): Promise<PhoneSignInSettings> {
+    return this._send("PUT", path`/v1/organizations/${organizationId}/phone-sign-in`, settings, options);
   }
 
   /** How the organization's people sign in: who would be locked out by turning a method off. */

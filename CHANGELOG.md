@@ -39,6 +39,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Self-registered applications:** `applications.approve`, `applications.getSelfRegistrationPolicy` and
   `applications.setSelfRegistrationPolicy`; `Application` gains `registration`, `external_client_id`,
   `verified`, `pending_approval`, `approved_at`, `approved_by` and `last_used_at`.
+- **Sign-in by phone.** `authPolicies.getPhoneSignIn` and `authPolicies.updatePhoneSignIn` read and replace an
+  organization's sign-in by SMS or WhatsApp (`PhoneSignInSettings`); second-factor types include `"whatsapp"`.
 
 ## [0.2.0] — 2026-12-17
 

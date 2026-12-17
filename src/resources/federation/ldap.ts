@@ -61,7 +61,7 @@ export interface TokenPair {
 
 /** A second factor the person may complete a challenge with. */
 export interface MfaFactor {
-  type: "totp" | "recovery_code" | "email" | "sms" | "passkey" | "push";
+  type: "totp" | "recovery_code" | "email" | "sms" | "whatsapp" | "passkey" | "push";
   /** An email or SMS factor's id. */
   id?: string;
   /** An email or SMS factor's masked address or number. */
