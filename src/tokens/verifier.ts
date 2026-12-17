@@ -27,6 +27,8 @@ export interface AccessTokenClaims {
   client_id?: string;
   /** How many token exchanges produced this token. */
   exchange_depth?: number;
+  /** `true` on a token issued in a test organization; absent for any other organization. */
+  test_organization?: boolean;
   /** Claims an authentication hook added. */
   claims?: Record<string, unknown>;
   [claim: string]: unknown;

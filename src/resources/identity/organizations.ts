@@ -1,4 +1,5 @@
 import type { RequestOptions } from "../../core/options.js";
+import type { ListResult } from "../../core/pagination.js";
 import { ApiResource, path } from "../../core/resource.js";
 
 /** An organization. Every API key belongs to one. */
@@ -17,6 +18,11 @@ export interface Organization {
   updated_at: string;
   /** When a scheduled deletion takes effect; null when none is scheduled. */
   deletion_due_at: string | null;
+  /**
+   * For a test organization, the organization it belongs to, whose plan it has (read it from the
+   * entitlements); null for any other. A test organization's own `plan` stays `free`: it isn't billed.
+   */
+  parent_organization_id?: string | null;
   member_count?: number;
   mfa_enabled_count?: number;
 }
@@ -37,10 +43,30 @@ export interface OrganizationDeletion {
 }
 
 /**
+ * An organization's test organizations: organizations of their own for development or staging, with
+ * the parent's plan and no billing. An API key may list and read them; creating, joining, resetting
+ * and deleting one are a signed-in person's actions (the console), and refuse API keys.
+ */
+export class TestOrganizations extends ApiResource {
+  /** Lists the organization's test organizations, newest first. `truncated` is set when the server's cap cut the list. */
+  async list(organizationId: string, options?: RequestOptions): Promise<ListResult<Organization>> {
+    return this._list(path`/v1/organizations/${organizationId}/test-organizations`, undefined, options);
+  }
+
+  /** Returns one of the organization's test organizations; any other id is a `NotFoundError`. */
+  async get(organizationId: string, testOrganizationId: string, options?: RequestOptions): Promise<Organization> {
+    return this._get(path`/v1/organizations/${organizationId}/test-organizations/${testOrganizationId}`, undefined, options);
+  }
+}
+
+/**
  * Reads and manages the API key's organization. Listing and creating
  * organizations are a signed-in person's actions and aren't open to API keys.
  */
 export class Organizations extends ApiResource {
+  /** The organization's test organizations. */
+  readonly testOrganizations: TestOrganizations = new TestOrganizations(this._http);
+
   async get(organizationId: string, options?: RequestOptions): Promise<Organization> {
     return this._get(path`/v1/organizations/${organizationId}`, undefined, options);
   }

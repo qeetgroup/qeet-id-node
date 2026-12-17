@@ -125,6 +125,36 @@ describe("checks", () => {
   });
 });
 
+describe("organizations.testOrganizations", () => {
+  const staging = {
+    id: "to1",
+    slug: "acme-staging",
+    name: "Acme staging",
+    status: "active",
+    plan: "free",
+    region: "ap-south-1",
+    logo_url: "",
+    metadata: {},
+    created_at: "2026-12-11T09:30:00Z",
+    updated_at: "2026-12-11T09:30:00Z",
+    deletion_due_at: null,
+    parent_organization_id: "t1",
+  };
+
+  it("lists them with the parent, saying whether the server's cap cut the list", async () => {
+    const { client } = mockClient([{ body: { items: [staging], truncated: true } }, { body: { items: [] } }]);
+    await expect(client.organizations.testOrganizations.list("t1")).resolves.toEqual({ data: [staging], truncated: true });
+    await expect(client.organizations.testOrganizations.list("t1")).resolves.toEqual({ data: [], truncated: false });
+  });
+
+  it("reads one, and an organization of another parent is not found", async () => {
+    const { client } = mockClient([{ body: staging }, { status: 404, body: envelope("not_found") }]);
+    const org = await client.organizations.testOrganizations.get("t1", "to1");
+    expect(org.parent_organization_id).toBe("t1");
+    await expect(client.organizations.testOrganizations.get("t1", "other")).rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+});
+
 describe("shapes the SDK adapts", () => {
   it("ipRules.list returns the rules, whether they're enforced, and whether the list was capped", async () => {
     const { client } = mockClient([

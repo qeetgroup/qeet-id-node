@@ -11,8 +11,9 @@ under area objects (`qeetId.identity.users`), or offer separate clients per area
 
 One client, `QeetID`, with every resource a direct property named after the resource in camelCase
 (`users`, `apiKeys`, `samlConnections`). Where the API itself nests a collection under a resource, the
-SDK nests too: `webhooks.deliveries`, `oauth.grants`, `oauth.devices`, `oauth.signingKeys`,
-`applications.resources`, `auditLogs.anomalies`, `gdpr.erasures`, `gdpr.exports`. No other nesting.
+SDK nests too: `webhooks.deliveries`, `organizations.testOrganizations`, `oauth.grants`, `oauth.devices`,
+`oauth.signingKeys`, `applications.resources`, `auditLogs.anomalies`, `gdpr.erasures`, `gdpr.exports`. No other
+nesting.
 
 Resource classes are named after the namespace without a suffix (`Users`, `ApiKeys`), methods are verbs
 that don't repeat the resource's name (`users.create`, not `users.createUser`), and acronyms are
