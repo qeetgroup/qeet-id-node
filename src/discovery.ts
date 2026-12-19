@@ -87,7 +87,7 @@ export async function discover(options: DiscoverOptions = {}): Promise<Discovery
  * off) the verifier checks ES256 alone. One network call; reuse the verifier.
  */
 export async function createTokenVerifierFromDiscovery(
-  options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "clockToleranceSeconds" | "postQuantum">,
+  options: DiscoverOptions & Pick<TokenVerifierOptions, "audience" | "organizationId" | "clockToleranceSeconds" | "postQuantum">,
 ): Promise<TokenVerifier> {
   const document = await discover(options);
   const pqJwksUrl =
@@ -100,6 +100,7 @@ export async function createTokenVerifierFromDiscovery(
   return new TokenVerifier({
     issuer: document.issuer,
     audience: options.audience,
+    ...(options.organizationId === undefined ? {} : { organizationId: options.organizationId }),
     jwksUrl: document.jwks_uri,
     ...(pqJwksUrl === undefined ? {} : { postQuantum: true, pqJwksUrl }),
     ...(options.clockToleranceSeconds === undefined ? {} : { clockToleranceSeconds: options.clockToleranceSeconds }),

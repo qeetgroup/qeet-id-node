@@ -87,7 +87,7 @@ every secret, `timingSafeEqual`, 300 s tolerance. `src/tokens/verifier.ts` — E
 `pqJwksUrl` (`pq_jwks_uri`, `jwks-pq.json`, https on `jwksUrl`'s origin; a 404 there means no ML-DSA keys);
 discovery and key sets follow redirects by hand (`fetchFollowingSafeRedirects`: never to plain http, the
 ML-DSA set never off its origin);
-issuer and audience required; JWKS cache = the response's `max-age` within 30 s–1 h (5 min without one),
+issuer and audience required, `organization_id` checked with `organizationId`; JWKS cache = the response's `max-age` within 30 s–1 h (5 min without one),
 unknown-kid refresh cooldown 30 s, stale keys kept if a refresh fails, up to 1 h after their fetch; 30 s clock
 tolerance.
 

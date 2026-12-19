@@ -257,6 +257,7 @@ export type TokenVerificationErrorCode =
   | "token_not_yet_valid"
   | "invalid_issuer"
   | "invalid_audience"
+  | "invalid_organization"
   | "jwks_unavailable";
 
 /** An access token failed local verification. Treat the caller as unauthenticated. */
