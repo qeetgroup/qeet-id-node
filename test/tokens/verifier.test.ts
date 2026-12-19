@@ -248,6 +248,46 @@ describe("TokenVerifier", () => {
     expect(() => new TokenVerifier({ issuer: ISSUER, audience: "" })).toThrow(TypeError);
   });
 
+  it("refuses a token issued in another organization, with organizationId", async () => {
+    const key = await signingKey("k1");
+    const keys = jwks(() => [key.jwk]).fetch;
+    const ours = claims().organization_id;
+    const theirs = "3e8b1d70-9c2a-4f5e-b6d1-8a7c0e2f4b93";
+    const verifier = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, organizationId: ours, fetch: keys });
+    expect(verifier.organizationIds).toEqual([ours]);
+
+    await expect(verifier.verify(await sign(key, claims()))).resolves.toMatchObject({ organization_id: ours });
+    const error = await verifier.verify(await sign(key, claims({ organization_id: theirs }))).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TokenVerificationError);
+    expect(error).toMatchObject({ code: "invalid_organization", message: "The token was issued in another organization." });
+    expect(await codeOf(verifier.verify(await sign(key, claims({ organization_id: undefined }))))).toBe("invalid_organization");
+    expect(await codeOf(verifier.verify(await sign(key, claims({ organization_id: [ours] }))))).toBe("invalid_organization");
+
+    // Without organizationId any organization passes; a list admits each of its organizations.
+    const anyOrganization = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, fetch: keys });
+    await expect(anyOrganization.verify(await sign(key, claims({ organization_id: theirs })))).resolves.toBeTruthy();
+    const several = new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, organizationId: [ours, theirs], fetch: keys });
+    await expect(several.verify(await sign(key, claims({ organization_id: theirs })))).resolves.toBeTruthy();
+  });
+
+  it("refuses an empty organizationId", () => {
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, organizationId: "" })).toThrow(TypeError);
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, organizationId: [] })).toThrow(TypeError);
+    expect(() => new TokenVerifier({ issuer: ISSUER, audience: AUDIENCE, organizationId: ["org", ""] })).toThrow(TypeError);
+  });
+
+  it("checks the organization when built from discovery", async () => {
+    const key = await signingKey("k1");
+    const issuer = issuerWithDiscovery(DISCOVERY, { classical: () => [key.jwk] });
+    const verifier = await createTokenVerifierFromDiscovery({
+      audience: AUDIENCE,
+      organizationId: claims().organization_id,
+      fetch: issuer.fetch,
+    });
+    await expect(verifier.verify(await sign(key, claims()))).resolves.toBeTruthy();
+    expect(await codeOf(verifier.verify(await sign(key, claims({ organization_id: "another-org" }))))).toBe("invalid_organization");
+  });
+
   it("builds from the discovery document's issuer and jwks_uri", async () => {
     const key = await signingKey("k1");
     const calls: string[] = [];
@@ -380,6 +420,23 @@ describe("TokenVerifier with postQuantum", () => {
     });
     await expect(classicalOnly.verify(fixture.tokens.ES256)).resolves.toBeTruthy();
     expect(await codeOf(classicalOnly.verify(fixture.tokens["ML-DSA-65"]))).toBe("unsupported_algorithm");
+  });
+
+  it.runIf(mldsaRuntime)("checks the organization of the server's ML-DSA token", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixture.issued_at * 1000);
+    const token = fixture.tokens["ML-DSA-65"];
+    const payload = JSON.parse(Buffer.from(token.split(".")[1] as string, "base64url").toString()) as { organization_id: string };
+    const verifierFor = (organizationId: string) =>
+      new TokenVerifier({
+        issuer: fixture.issuer,
+        audience: fixture.audience,
+        organizationId,
+        postQuantum: true,
+        fetch: keySets({ classical: () => fixture.jwks.keys, pq: () => fixture.jwks_pq.keys }).fetch,
+      });
+    await expect(verifierFor(payload.organization_id).verify(token)).resolves.toMatchObject({ organization_id: payload.organization_id });
+    expect(await codeOf(verifierFor("3e8b1d70-9c2a-4f5e-b6d1-8a7c0e2f4b93").verify(token))).toBe("invalid_organization");
   });
 
   it.skipIf(mldsaRuntime)("on a runtime without ML-DSA, refuses the server's ML-DSA tokens clearly and verifies ES256", async () => {

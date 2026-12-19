@@ -50,6 +50,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   account an anomaly is about and resolves it (`AnomalySuspension`). `AuditAnomaly` gains `details` and `resolution`,
   and the reasons `dormant_admin`, `admin_reactivated` and `grant_spike`.
 
+### Security
+
+- **`organizationId` on `TokenVerifier` and `createTokenVerifierFromDiscovery`.** Every organization's tokens
+  share one issuer, so a verifier checking only the issuer and audience took another organization's token. With
+  `organizationId` (an ID, or a list), a token whose `organization_id` isn't one of them is refused with the new
+  `TokenVerificationError` code `invalid_organization`. `examples/protect-an-api.ts` now requires
+  `QEET_ID_ORGANIZATION_ID`.
+
 ## [0.2.0] — 2026-12-17
 
 Follows the Qeet ID API, which now says organization where it said tenant and serves every OAuth

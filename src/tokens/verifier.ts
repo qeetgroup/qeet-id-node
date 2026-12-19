@@ -41,6 +41,8 @@ export interface TokenVerifierOptions {
   issuer: string;
   /** The audience the token's `aud` must include: the platform audience, or your service's RFC 8707 resource identifier. Any one of a list will do. */
   audience: string | readonly string[];
+  /** Your organization's ID, or a list: the token's `organization_id` must be one. All organizations share one issuer. */
+  organizationId?: string | readonly string[];
   /** The JWKS document with the ES256 keys: discovery's `jwks_uri`. Default: `{baseUrl}/.well-known/jwks.json`. */
   jwksUrl?: string;
   /**
@@ -109,10 +111,11 @@ interface KeySet {
  * Verifies Qeet ID access tokens locally, against the issuer's published
  * signing keys (JWKS), with Web Crypto: no network call per token once the
  * keys are cached. Checks the signature (ES256, or ML-DSA-65/87 for an
- * application that chose it, with `postQuantum`), `iss`, `aud`, `exp`, `nbf`
- * and `iat`. A token is accepted only in its key's own algorithm, so `none`,
- * HMAC and algorithm confusion are refused. The key URLs come from the
- * options, never from the token. Create one per process and reuse it.
+ * application that chose it, with `postQuantum`), `iss`, `aud`, `exp`, `nbf`,
+ * `iat`, and with `organizationId` the `organization_id`. A token is accepted
+ * only in its key's own algorithm, so `none`, HMAC and algorithm confusion are
+ * refused. The key URLs come from the options, never from the token. Create
+ * one per process and reuse it.
  *
  * Offline verification accepts a token until it expires (minutes) even if
  * its session was revoked meanwhile. Where revocation must take effect at
@@ -121,6 +124,8 @@ interface KeySet {
 export class TokenVerifier {
   readonly issuer: string;
   readonly audiences: readonly string[];
+  /** The organizations a token may be issued in; any, when not configured. */
+  readonly organizationIds: readonly string[] | undefined;
   readonly jwksUrl: string;
   /** The ML-DSA key set, with `postQuantum`. */
   readonly pqJwksUrl: string | undefined;
@@ -141,10 +146,19 @@ export class TokenVerifier {
     if (audiences.length === 0 || audiences.some((audience) => typeof audience !== "string" || audience === "")) {
       throw new TypeError("TokenVerifier needs `audience`: without it a token issued for another service would pass.");
     }
+    const organizationIds =
+      typeof options.organizationId === "string" ? [options.organizationId] : options.organizationId && [...options.organizationId];
+    if (
+      organizationIds !== undefined &&
+      (organizationIds.length === 0 || organizationIds.some((id) => typeof id !== "string" || id === ""))
+    ) {
+      throw new TypeError("organizationId must be your organization's ID, or a non-empty list of them.");
+    }
     const tolerance = options.clockToleranceSeconds ?? DEFAULT_CLOCK_TOLERANCE_SECONDS;
     if (!Number.isFinite(tolerance) || tolerance < 0) throw new RangeError("clockToleranceSeconds must be 0 or more.");
     this.issuer = options.issuer;
     this.audiences = Object.freeze(audiences);
+    this.organizationIds = organizationIds && Object.freeze(organizationIds);
     const baseUrl = trimTrailingSlashes(options.baseUrl ?? DEFAULT_BASE_URL);
     this.jwksUrl = options.jwksUrl ?? `${baseUrl}/.well-known/jwks.json`;
     if (options.postQuantum === true) {
@@ -203,6 +217,12 @@ export class TokenVerifier {
     const audiences = typeof claims.aud === "string" ? [claims.aud] : Array.isArray(claims.aud) ? claims.aud : [];
     if (!audiences.some((audience) => this.audiences.includes(audience))) {
       throw new TokenVerificationError("invalid_audience", "The token was not issued for this audience.");
+    }
+    if (
+      this.organizationIds !== undefined &&
+      !(typeof claims.organization_id === "string" && this.organizationIds.includes(claims.organization_id))
+    ) {
+      throw new TokenVerificationError("invalid_organization", "The token was issued in another organization.");
     }
     if (typeof claims.sub !== "string") throw new TokenVerificationError("malformed_token", "The token has no subject (sub).");
     return claims as AccessTokenClaims;

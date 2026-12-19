@@ -26,7 +26,7 @@
 | 🔁 **Safe retries** | Exponential backoff with jitter and `Retry-After`, only for requests that can't act twice. Idempotency keys sent automatically on the nine creates the API makes idempotent |
 | 📄 **Pagination** | `for await` walks every item across pages; whole lists come as `{ data, truncated }` |
 | 🪝 **Webhooks** | Timestamped HMAC-SHA256 verification, constant-time, two secrets during a rotation, a five-minute replay window, typed events |
-| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience; ML-DSA-65/87 (post-quantum) with `postQuantum` |
+| 🔑 **Access tokens** | Local ES256 verification against the issuer's signing keys, with a required issuer and audience, and an organization check; ML-DSA-65/87 (post-quantum) with `postQuantum` |
 | 🤝 **OAuth** | Client credentials (with `expires_in`), authorization code, refresh, token exchange, device and CIBA grants, introspection, revocation, a token guard |
 | 🪶 **Lean** | No runtime dependencies (`fetch`, Web Crypto and `node:crypto` only), ES module and CommonJS builds, one file per module for tree shaking |
 
@@ -304,19 +304,27 @@ To accept Qeet ID access tokens in your own API, verify them locally against the
 ```ts
 import { createTokenVerifierFromDiscovery, TokenVerificationError } from "@qeet-id/node";
 
-const verifier = await createTokenVerifierFromDiscovery({ audience: "https://api.brightleaffoods.in" });
+const verifier = await createTokenVerifierFromDiscovery({
+  audience: "https://api.brightleaffoods.in",
+  organizationId: process.env.QEET_ID_ORGANIZATION_ID!, // your organization's ID
+});
 
 const claims = await verifier.verify(bearerToken); // throws TokenVerificationError
 claims.sub; claims.organization_id; claims.scope;
 ```
 
-Or configure it directly with `new TokenVerifier({ issuer, audience, jwksUrl })`. Both `issuer` and `audience`
-are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf` and `iat`
-with 30 seconds of clock tolerance (`clockToleranceSeconds`), and takes its key URLs from its options or the
-discovery document, never from the token. It caches the keys for the `max-age` the issuer sends, at most one
-hour (five minutes without one, never under 30 seconds), and refetches them for an unknown `kid` at most every
-30 seconds: a key rotated in is found, a made-up one fails without a flood of requests. If the issuer can't be
-reached, the keys in hand keep working until an hour after they were fetched; then tokens fail with
+**Set `organizationId`.** Every Qeet ID organization's tokens come from the same issuer, so issuer and audience
+alone let another organization's token in, with the scopes its own owner gave it. With `organizationId`, a token
+whose `organization_id` is not yours is refused with `invalid_organization`. An API that serves several
+organizations passes a list of their IDs. [examples/protect-an-api.ts](examples/protect-an-api.ts) requires it.
+
+Or configure it directly with `new TokenVerifier({ issuer, audience, organizationId, jwksUrl })`. Both `issuer`
+and `audience` are required. The verifier accepts ES256, needs a known `kid`, checks `iss`, `aud`, `exp`, `nbf`
+and `iat` with 30 seconds of clock tolerance (`clockToleranceSeconds`), and takes its key URLs from its options
+or the discovery document, never from the token. It caches the keys for the `max-age` the issuer sends, at most
+one hour (five minutes without one, never under 30 seconds), and refetches them for an unknown `kid` at most
+every 30 seconds: a key rotated in is found, a made-up one fails without a flood of requests. If the issuer
+can't be reached, the keys in hand keep working until an hour after they were fetched; then tokens fail with
 `jwks_unavailable` until it answers again.
 
 ### ML-DSA (post-quantum) tokens
