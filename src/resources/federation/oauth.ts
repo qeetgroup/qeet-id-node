@@ -55,7 +55,7 @@ export interface AuthorizationCodeGrantParams extends ClientCredentials {
 export interface RefreshTokenGrantParams extends ClientCredentials {
   refresh_token: string;
   scope?: string;
-  /** RFC 8707: switches the bound resource; omit to keep it. */
+  /** RFC 8707: only the resource bound at sign-in (another is `invalid_target`); omit to keep it. */
   resource?: string;
 }
 
